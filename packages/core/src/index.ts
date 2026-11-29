@@ -25,3 +25,5 @@ export type { CsvRow, ValidatedRow, ValidationIssue, SnapshotContext, CsvParseRe
 export { parseCsv } from "./csv.ts";
 export { validateRows } from "./validate.ts";
 export { validateSoldAt } from "./time.ts";
+export { aggregateRows } from "./aggregate.ts";
+export { processSnapshot } from "./process.ts";
