@@ -1,0 +1,58 @@
+# Documentation (local only)
+/docs/
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Environment variables and Worker secrets
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+!.dev.vars.*.example
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Credentials and private keys
+.secrets/
+secrets.json
+secrets.*.json
+!secrets.example.json
+credentials.json
+credentials.*.json
+!credentials.example.json
+service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Cloudflare local state and temporary files
+.wrangler/
+local-state/
+.tmp/
+*.log
+
+# Python environments and caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Raw datasets
+data/raw/*
+!data/raw/.gitkeep
+
+# Local OS files
+.DS_Store
+Thumbs.db
+Desktop.ini

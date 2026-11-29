@@ -1,0 +1,9 @@
+{
+  "name": "@salesflow/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@salesflow/core": "0.1.0"
+  }
+}

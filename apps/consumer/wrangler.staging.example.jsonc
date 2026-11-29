@@ -1,0 +1,45 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": true,
+  "vars": {
+    "ENV_NAME": "staging"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "salesflow-staging",
+      "database_id": "REPLACE_WITH_REAL_D1_ID",
+      "migrations_dir": "../../migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "REPLACE_WITH_REAL_R2_BUCKET"
+    }
+  ],
+  "name": "salesflow-consumer-staging",
+  "queues": {
+    "consumers": [
+      {
+        "queue": "salesflow-import-staging",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "retry_delay": 5,
+        "dead_letter_queue": "salesflow-dlq-staging"
+      },
+      {
+        "queue": "salesflow-dlq-staging",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "retry_delay": 5
+      }
+    ]
+  }
+}

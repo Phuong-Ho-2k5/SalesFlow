@@ -1,0 +1,45 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": false,
+  "vars": {
+    "ENV_NAME": "local"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "salesflow-local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "../../migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "salesflow-files-local"
+    }
+  ],
+  "name": "salesflow-consumer-local",
+  "queues": {
+    "consumers": [
+      {
+        "queue": "salesflow-import-local",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "retry_delay": 5,
+        "dead_letter_queue": "salesflow-dlq-local"
+      },
+      {
+        "queue": "salesflow-dlq-local",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "retry_delay": 5
+      }
+    ]
+  }
+}

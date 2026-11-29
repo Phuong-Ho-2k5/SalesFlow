@@ -1,0 +1,37 @@
+{
+  "name": "salesflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  },
+  "packageManager": "npm@11.19.1",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "setup:local": "node scripts/setup-local.mjs",
+    "dev": "node scripts/run-local.mjs",
+    "dev:stack": "node scripts/run-local.mjs --stack",
+    "typecheck": "tsc --noEmit",
+    "check:contracts": "node scripts/check-contracts.mjs",
+    "check:schema": "node scripts/check-schema.mjs",
+    "check": "npm run typecheck && npm run check:contracts && npm run check:schema",
+    "build:check": "node scripts/check-build.mjs",
+    "smoke:local": "node scripts/smoke-local.mjs",
+    "preflight": "node scripts/preflight.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "smoke:stack": "node scripts/smoke-local.mjs --stack",
+    "test:smoke-interrupt": "node tests/smoke-interrupt.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.0",
+    "typescript": "7.0.2",
+    "@cloudflare/workers-types": "5.20261127.1",
+    "@apidevtools/swagger-parser": "13.1.0",
+    "yaml": "2.9.1"
+  }
+}
