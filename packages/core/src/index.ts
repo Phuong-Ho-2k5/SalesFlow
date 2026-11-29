@@ -21,4 +21,7 @@ export interface SnapshotResult {
   total_revenue_pence: number; products: Array<{ product_id: string; quantity: number; revenue_pence: number }>;
 }
 export interface ApiError { error: { code: string; message: string; request_id: string; details?: unknown }; }
-// Parsing, validation, aggregation and persistence are implemented in later milestones.
+export type { CsvRow, ValidatedRow, ValidationIssue, SnapshotContext, CsvParseResult, RowValidationResult, AggregationResult, SnapshotOutcome } from "./types.ts";
+export { parseCsv } from "./csv.ts";
+export { validateRows } from "./validate.ts";
+export { validateSoldAt } from "./time.ts";

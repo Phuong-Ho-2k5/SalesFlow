@@ -29,10 +29,12 @@
     "deploy": "node scripts/deploy.mjs"
   },
   "devDependencies": {
-    "wrangler": "4.169.0",
-    "typescript": "7.0.2",
-    "@cloudflare/workers-types": "5.20261127.1",
     "@apidevtools/swagger-parser": "13.1.0",
+    "@cloudflare/workers-types": "5.20261127.1",
+    "@types/node": "24.19.4",
+    "@types/papaparse": "5.5.2",
+    "typescript": "7.0.2",
+    "wrangler": "4.169.0",
     "yaml": "2.9.1"
   }
 }
