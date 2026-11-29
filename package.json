@@ -13,6 +13,8 @@
     "packages/*"
   ],
   "scripts": {
+    "data:fetch": "node scripts/run-python.mjs scripts/fetch_uci.py",
+    "data:prepare": "node scripts/run-python.mjs scripts/prepare_uci.py",
     "setup:local": "node scripts/setup-local.mjs",
     "dev": "node scripts/run-local.mjs",
     "dev:stack": "node scripts/run-local.mjs --stack",
