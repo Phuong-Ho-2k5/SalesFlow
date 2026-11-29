@@ -25,15 +25,15 @@ Người dùng tải file CSV lên hệ thống. File được lưu trữ và x�
 
 ## Dữ liệu
 
-Dữ liệu thực nghiệm dự kiến sử dụng bộ **UCI Online Retail**, được chuyển đổi sang CSV và phân nhóm theo quốc gia khách hàng, ngày giao dịch. Doanh thu được tính bằng pence, với đơn vị tiền tệ GBP.
+Dữ liệu thực nghiệm sử dụng bộ **UCI Online Retail**, chuyển đổi sang CSV và phân nhóm theo quốc gia khách hàng, ngày giao dịch. Doanh thu được tính bằng pence, với đơn vị tiền tệ GBP. Nguồn: Chen, D. (2015), [DOI 10.24432/C5BW33](https://doi.org/10.24432/C5BW33), giấy phép CC BY 4.0. Xem [hướng dẫn dữ liệu và tái lập](data/README.md).
 
 ## Trạng thái
 
-Project có bộ khung M1: thiết kế, hợp đồng API, cấu hình và kiểm tra local. Health/auth/router đã hoạt động; API nghiệp vụ trả `501 NOT_IMPLEMENTED`, chưa có xử lý CSV hoặc deployment cloud.
+Project hiện có core xử lý CSV offline: parse, validate, tổng hợp an toàn và oracle Python độc lập. Cohort UCI đã chuẩn bị 50 snapshot với manifest/expected. Health/auth/router đã hoạt động; API nghiệp vụ vẫn trả `501 NOT_IMPLEMENTED`. Phần lưu trữ, xử lý Queue và triển khai cloud đang được phát triển.
 
 ## Chạy local
 
-Cần Node.js 24, npm 11 và Python 3.10+ cho kiểm tra M1. Script tự tìm `python`, `python3` hoặc `py -3` theo hệ điều hành; có thể đặt biến `PYTHON` thành đường dẫn executable. Phụ thuộc xử lý dữ liệu Python sẽ được chốt ở M2.
+Cần Node.js 24, npm 11 và Python 3.10+. Script tự tìm `python`, `python3` hoặc `py -3` theo hệ điều hành; có thể đặt biến `PYTHON` thành đường dẫn executable. Phụ thuộc dữ liệu được pin trong `requirements-data.lock`; xem cách cài venv trong [data/README.md](data/README.md).
 
 Chạy trong thư mục gốc `SalesFlow`:
 
@@ -42,21 +42,23 @@ npm ci
 npm run setup:local
 npm run check
 npm run build:check
-npm run smoke:local
-npm run smoke:stack
 npm run dev
 ```
 
-Mở http://127.0.0.1:8787; health tại `/api/health` trả `pipeline_ready=false`. Port 8787 phải trống khi chạy smoke test. `npm run dev:stack` chạy đồng thời hai Worker.
-
-`npm run test:smoke-interrupt` kiểm tra dọn tiến trình khi ngắt smoke; lệnh này ghi bằng chứng chạy bị ngắt. Chạy lại `smoke:local` và `smoke:stack` sau đó để lưu kết quả đầy đủ.
+Mở http://127.0.0.1:8787; health tại `/api/health` trả `pipeline_ready=false`. `npm run dev:stack` chạy đồng thời hai Worker.
 
 `setup:local` tạo token riêng trong `apps/api/.dev.vars`, không in giá trị hoặc ghi đè file đã có. Secret và dữ liệu runtime local đã được loại khỏi Git.
 
 ## Tài liệu
 
-- [Phạm vi](docs/scope.md), [dữ liệu](docs/data.md), [hợp đồng API](docs/api-contract.md) và [OpenAPI](docs/openapi.yaml).
-- [Thiết kế hệ thống](docs/system-design.md), [SQL thiết kế](docs/design/schema.sql) và [tiến độ](docs/milestones.md).
-- [Preflight hiện tại](docs/preflight.md) và [kết quả kiểm tra M1](docs/M1-summary.md).
+`docs/` hiện chỉ lưu local theo `.gitignore`. `npm run check` cần OpenAPI/schemas và SQL thiết kế trong thư mục này; clone mới cần bổ sung gói docs trước khi chạy đầy đủ các bước kiểm tra. Lệnh đối chiếu core với CSV/expected đã commit không cần docs hoặc raw XLSX:
 
-`npm run preflight` kiểm tra đăng nhập Cloudflare và cập nhật hồ sơ môi trường, không lưu thông tin tài khoản/credential. Quyền dịch vụ, R2 subscription và quota phải được xác minh trước M4. Cấu hình hiện tại dùng local; lệnh deploy đang bị chặn ở M1.
+```sh
+npm run verify:core -- --manifest data/manifests/uci-v1.json --prepared data/prepared/uci-v1 --expected data/expected/uci-v1
+```
+
+- [Phạm vi](docs/scope.md), [dữ liệu](docs/data.md), [hợp đồng API](docs/api-contract.md) và [OpenAPI](docs/openapi.yaml).
+- [Thiết kế hệ thống](docs/system-design.md) và [SQL thiết kế](docs/design/schema.sql).
+- [Preflight hiện tại](docs/preflight.md).
+
+`npm run preflight` kiểm tra đăng nhập Cloudflare và cập nhật hồ sơ môi trường, không lưu thông tin tài khoản/credential. Quyền dịch vụ, R2 subscription và quota phải được xác minh trước khi triển khai cloud. Cấu hình hiện tại dùng local; lệnh deploy đang được chặn trong scaffold.
