@@ -21,11 +21,8 @@
     "check:schema": "node scripts/check-schema.mjs",
     "check": "npm run typecheck && npm run check:contracts && npm run check:schema",
     "build:check": "node scripts/check-build.mjs",
-    "smoke:local": "node scripts/smoke-local.mjs",
     "preflight": "node scripts/preflight.mjs",
-    "deploy": "node scripts/deploy.mjs",
-    "smoke:stack": "node scripts/smoke-local.mjs --stack",
-    "test:smoke-interrupt": "node tests/smoke-interrupt.mjs"
+    "deploy": "node scripts/deploy.mjs"
   },
   "devDependencies": {
     "wrangler": "4.169.0",
