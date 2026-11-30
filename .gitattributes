@@ -1,0 +1,4 @@
+# These canonical artifacts are hashed byte-for-byte on every platform.
+data/prepared/** -text
+data/manifests/*.json -text
+data/expected/** -text

@@ -13,6 +13,11 @@
     "packages/*"
   ],
   "scripts": {
+    "data:fetch": "node scripts/run-python.mjs scripts/fetch_uci.py",
+    "data:prepare": "node scripts/run-python.mjs scripts/prepare_uci.py",
+    "data:expected": "node scripts/run-python.mjs scripts/build_expected.py",
+    "data:verify": "node scripts/run-python.mjs scripts/verify_cohort.py",
+    "verify:core": "node scripts/verify-core.mjs",
     "setup:local": "node scripts/setup-local.mjs",
     "dev": "node scripts/run-local.mjs",
     "dev:stack": "node scripts/run-local.mjs --stack",
@@ -21,17 +26,16 @@
     "check:schema": "node scripts/check-schema.mjs",
     "check": "npm run typecheck && npm run check:contracts && npm run check:schema",
     "build:check": "node scripts/check-build.mjs",
-    "smoke:local": "node scripts/smoke-local.mjs",
     "preflight": "node scripts/preflight.mjs",
-    "deploy": "node scripts/deploy.mjs",
-    "smoke:stack": "node scripts/smoke-local.mjs --stack",
-    "test:smoke-interrupt": "node tests/smoke-interrupt.mjs"
+    "deploy": "node scripts/deploy.mjs"
   },
   "devDependencies": {
-    "wrangler": "4.169.0",
-    "typescript": "7.0.2",
-    "@cloudflare/workers-types": "5.20261127.1",
     "@apidevtools/swagger-parser": "13.1.0",
+    "@cloudflare/workers-types": "5.20261127.1",
+    "@types/node": "24.19.4",
+    "@types/papaparse": "5.5.2",
+    "typescript": "7.0.2",
+    "wrangler": "4.169.0",
     "yaml": "2.9.1"
   }
 }
