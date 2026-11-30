@@ -1,0 +1,330 @@
+{
+  "info": {
+    "name": "SalesFlow M3 local ingestion",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Local HTTP acceptance checks. Start npm run dev after db:migrate:local; run npm run test:api:http. This collection does not test Consumer processing."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{api_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8787"
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('request ID and no-store', () => { pm.expect(pm.response.headers.get('X-Request-ID')).to.be.a('string'); pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store'); });"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/health",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('namespace', 'm3-http-' + pm.variables.replaceIn('{{$guid}}')); "
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('pipeline pending', () => pm.expect(pm.response.json().pipeline_ready).to.equal(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject wrong token",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/jobs",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"dataset_namespace\":\"{{namespace}}\",\"dataset_id\":\"synthetic-fixture\",\"cohort_id\":\"fixture-v1\",\"manifest_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source_id\":\"fixture-source\",\"source_label\":\"Synthetic fixture\",\"report_date\":\"2011-11-01\",\"currency\":\"GBP\",\"business_timezone\":\"Europe/London\",\"filename\":\"fixture.csv\",\"size_bytes\":228,\"sha256\":\"5ddb025b180ca91b4af0afa382798fa9453b4f0616b0b2671b3a01fded491aff\"}"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "invalid-test-token",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create snapshot",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/jobs",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"dataset_namespace\":\"{{namespace}}\",\"dataset_id\":\"synthetic-fixture\",\"cohort_id\":\"fixture-v1\",\"manifest_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source_id\":\"fixture-source\",\"source_label\":\"Synthetic fixture\",\"report_date\":\"2011-11-01\",\"currency\":\"GBP\",\"business_timezone\":\"Europe/London\",\"filename\":\"fixture.csv\",\"size_bytes\":228,\"sha256\":\"5ddb025b180ca91b4af0afa382798fa9453b4f0616b0b2671b3a01fded491aff\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('job_id',pm.response.json().id);",
+              "pm.test('new upload', () => { const j=pm.response.json(); pm.expect(j.status).to.equal('UPLOADING'); pm.expect(j.generation).to.equal(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Duplicate snapshot",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/jobs",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"dataset_namespace\":\"{{namespace}}\",\"dataset_id\":\"synthetic-fixture\",\"cohort_id\":\"fixture-v1\",\"manifest_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source_id\":\"fixture-source\",\"source_label\":\"Synthetic fixture\",\"report_date\":\"2011-11-01\",\"currency\":\"GBP\",\"business_timezone\":\"Europe/London\",\"filename\":\"fixture.csv\",\"size_bytes\":228,\"sha256\":\"5ddb025b180ca91b4af0afa382798fa9453b4f0616b0b2671b3a01fded491aff\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('same job', () => pm.expect(pm.response.json().id).to.equal(pm.collectionVariables.get('job_id')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conflicting snapshot",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/jobs",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"dataset_namespace\":\"{{namespace}}\",\"dataset_id\":\"synthetic-fixture\",\"cohort_id\":\"fixture-v1\",\"manifest_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source_id\":\"fixture-source\",\"source_label\":\"Synthetic fixture\",\"report_date\":\"2011-11-01\",\"currency\":\"GBP\",\"business_timezone\":\"Europe/London\",\"filename\":\"fixture.csv\",\"size_bytes\":228,\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+              "pm.test('snapshot conflict', () => pm.expect(pm.response.json().error.code).to.equal('SNAPSHOT_CONFLICT'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject stale generation",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/jobs/{{job_id}}/source",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/csv"
+          },
+          {
+            "key": "X-Job-Generation",
+            "value": "1"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "order_id,line_id,product_id,quantity,unit_price_pence,sold_at\nFIXTURE-001,1,DEMO-PEN,2,125,2011-11-01T09:00:00+00:00\nFIXTURE-001,2,DEMO-BOOK,1,250,2011-11-01T09:00:00+00:00\nFIXTURE-002,1,DEMO-PEN,3,125,2011-11-01T10:00:00+00:00\n"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+              "pm.test('stale generation', () => pm.expect(pm.response.json().error.code).to.equal('STALE_GENERATION'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Accept source",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/jobs/{{job_id}}/source",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/csv"
+          },
+          {
+            "key": "X-Job-Generation",
+            "value": "0"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "order_id,line_id,product_id,quantity,unit_price_pence,sold_at\nFIXTURE-001,1,DEMO-PEN,2,125,2011-11-01T09:00:00+00:00\nFIXTURE-001,2,DEMO-BOOK,1,250,2011-11-01T09:00:00+00:00\nFIXTURE-002,1,DEMO-PEN,3,125,2011-11-01T10:00:00+00:00\n"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 202', () => pm.response.to.have.status(202));",
+              "pm.test('durable queued input', () => { const j=pm.response.json(); pm.expect(j.status).to.equal('QUEUED'); pm.expect(j.accepted_at).to.be.a('string'); pm.expect(j.sha256).to.equal('5ddb025b180ca91b4af0afa382798fa9453b4f0616b0b2671b3a01fded491aff'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Repeat source",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/jobs/{{job_id}}/source",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/csv"
+          },
+          {
+            "key": "X-Job-Generation",
+            "value": "0"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "order_id,line_id,product_id,quantity,unit_price_pence,sold_at\nFIXTURE-001,1,DEMO-PEN,2,125,2011-11-01T09:00:00+00:00\nFIXTURE-001,2,DEMO-BOOK,1,250,2011-11-01T09:00:00+00:00\nFIXTURE-002,1,DEMO-PEN,3,125,2011-11-01T10:00:00+00:00\n"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('same accepted job', () => { const j=pm.response.json(); pm.expect(j.id).to.equal(pm.collectionVariables.get('job_id')); pm.expect(j.status).to.equal('QUEUED'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read job",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/jobs/{{job_id}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('no processing attempts', () => pm.expect(pm.response.json().attempts).to.eql([]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List namespace",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/jobs?dataset_namespace={{namespace}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('one isolated snapshot', () => { const page=pm.response.json(); pm.expect(page.items.length).to.equal(1); pm.expect(page.items[0].id).to.equal(pm.collectionVariables.get('job_id')); pm.expect(page.next_cursor).to.equal(null); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -3,8 +3,8 @@ import sqlite3
 schema = Path(__file__).resolve().parents[1] / "docs/design/schema.sql"
 con = sqlite3.connect(":memory:")
 con.executescript(schema.read_text(encoding="utf-8"))
-base = ("j1", "demo", "uci-online-retail", "uci-v1", "a"*64, "uci-country-fixture", "Fixture", "2011-11-01", "incoming/j1/g0/source.csv", "b"*64, 123, 1, 1)
-sql = "INSERT INTO jobs(id,dataset_namespace,dataset_id,cohort_id,manifest_hash,source_id,source_label,report_date,source_key,source_sha256,size_bytes,created_at_ms,updated_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+base = ("j1", "demo", "uci-online-retail", "uci-v1", "a"*64, "uci-country-fixture", "Fixture", "2011-11-01", "fixture.csv", "incoming/j1/g0/source.csv", "b"*64, 123, 1, 1)
+sql = "INSERT INTO jobs(id,dataset_namespace,dataset_id,cohort_id,manifest_hash,source_id,source_label,report_date,filename,source_key,source_sha256,size_bytes,created_at_ms,updated_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
 con.execute(sql,base)
 def rejects(label, statement, args=()):
  try: con.execute(statement,args)
@@ -24,4 +24,4 @@ con.execute("UPDATE jobs SET status='DONE', result_json='{}', total_revenue_penc
 rejects("fractional money accepted", "UPDATE jobs SET total_revenue_pence=875.5 WHERE id='j3'")
 rejects("fractional generation accepted", "UPDATE jobs SET generation=0.5 WHERE id='j1'")
 print("PASS SQL design: five tables, snapshot uniqueness, namespace separation, status/money constraints, conditional update and outbox uniqueness.")
-print("Scope: SQLite design validation only; no D1 migration or pipeline has been executed.")
+print("Scope: SQLite reference-schema validation; npm test separately exercises the actual migration on local D1/workerd.")

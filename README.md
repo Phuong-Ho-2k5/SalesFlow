@@ -29,7 +29,7 @@ Dữ liệu thực nghiệm sử dụng bộ **UCI Online Retail**, chuyển đ�
 
 ## Trạng thái
 
-Project hiện có core xử lý CSV offline: parse, validate, tổng hợp an toàn và oracle Python độc lập. Cohort UCI đã chuẩn bị 50 snapshot với manifest/expected. Health/auth/router đã hoạt động; API nghiệp vụ vẫn trả `501 NOT_IMPLEMENTED`. Phần lưu trữ, xử lý Queue và triển khai cloud đang được phát triển.
+Project có core xử lý CSV offline và oracle Python độc lập, cùng cohort UCI gồm 50 snapshot. API đã hỗ trợ tạo job chống trùng, liệt kê/đọc job, nhận CSV vào R2, ghi job/outbox trong D1 transaction và publish vào Queue. Upload kiểm tra giới hạn 64 KiB, size/SHA-256 và generation; source đã lưu không bị ghi đè. Consumer xử lý CSV, báo cáo, recovery và triển khai cloud đang được phát triển; các API tương ứng vẫn trả `501 NOT_IMPLEMENTED`.
 
 ## Chạy local
 
@@ -40,14 +40,41 @@ Chạy trong thư mục gốc `SalesFlow`:
 ```sh
 npm ci
 npm run setup:local
+npm run db:migrate:local
 npm run check
+npm test
 npm run build:check
 npm run dev
 ```
 
-Mở http://127.0.0.1:8787; health tại `/api/health` trả `pipeline_ready=false`. `npm run dev:stack` chạy đồng thời hai Worker.
+Mở http://127.0.0.1:8787; health tại `/api/health` trả `milestone=M3`, `pipeline_ready=false`. Job đã nhận dừng ở `QUEUED` vì Consumer chưa triển khai. `npm run dev:stack` chạy đồng thời hai Worker; Consumer hiện chỉ là stub retry.
 
 `setup:local` tạo token riêng trong `apps/api/.dev.vars`, không in giá trị hoặc ghi đè file đã có. Secret và dữ liệu runtime local đã được loại khỏi Git.
+
+## Kiểm tra API tiếp nhận
+
+`npm test` chạy integration trên workerd/Miniflare với D1, R2 và Queue local tách biệt, không cần raw XLSX hay docs. Các ca kiểm tra gồm upload đồng thời, rollback D1, lỗi R2/Queue và đọc lại đúng checksum cả 50 CSV UCI đã commit.
+
+Khi `npm run dev` đang chạy, mở terminal khác để chạy smoke test HTTP bằng Postman CLI đã cài:
+
+```sh
+npm run test:api:http
+```
+
+Lệnh đọc API token local, chạy collection ở [tests/api/m3.postman_collection.json](tests/api/m3.postman_collection.json) rồi xóa file environment tạm. Mỗi lượt dùng namespace mới; job thử nghiệm được giữ trong D1 local. Lệnh này kiểm tra tiếp nhận, chưa kiểm tra xử lý nền hay tạo báo cáo.
+
+API dùng `Authorization: Bearer <API_TOKEN>` hoặc admin token:
+
+| Thao tác | API | Kết quả |
+|---|---|---|
+| Tạo snapshot | `POST /api/jobs` với JSON metadata | `201` mới, `200` trùng hoàn toàn, `409` metadata xung đột |
+| Nhận file | `PUT /api/jobs/{id}/source`, `Content-Type: text/csv`, `X-Job-Generation: 0` | `202` source/outbox bền vững, `200` upload lại |
+| Xem job | `GET /api/jobs/{id}` | Metadata, status, timestamps, attempts, `publish_pending` |
+| Danh sách | `GET /api/jobs?dataset_namespace=demo&limit=25` | Lọc thêm `source_id`, `report_date`, `status`; phân trang bằng `next_cursor` |
+
+Metadata bắt buộc: `dataset_namespace`, `dataset_id`, `cohort_id`, `manifest_hash`, `source_id`, `source_label`, `report_date`, `currency`, `business_timezone`, `filename`, `size_bytes`, `sha256`. Với UCI, lấy metadata từ `data/manifests/uci-v1.json`, hash bytes manifest cho `manifest_hash`, giữ `currency=GBP` và `business_timezone=Europe/London`.
+
+Nếu Queue lỗi, source/outbox đã lưu vẫn được tiếp nhận với `publish_pending=true`. Upload lại đúng bytes/generation thử publish lại; đối soát tự động bằng Cron thuộc phần recovery tiếp theo. Request sai metadata, size hoặc checksum không nhận file và có thể sửa request để thử lại. Sau lỗi `503`, đọc lại job trước khi retry vì R2 có thể đã ghi source.
 
 ## Tài liệu
 
