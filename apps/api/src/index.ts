@@ -1,9 +1,8 @@
 import { APP_VERSION } from "@salesflow/core";
-
-interface Env {
-  ENV_NAME: string; API_TOKEN?: string; ADMIN_TOKEN?: string;
-  ASSETS: Fetcher; DB: D1Database; FILES: R2Bucket; IMPORT_QUEUE: Queue;
-}
+import { ApiError, error, json } from "./http.ts";
+import type { Env } from "./http.ts";
+import { createJob, detail, getJob, listJobs } from "./jobs.ts";
+import { uploadSource } from "./source.ts";
 const routes: Array<{ pattern: RegExp; methods: string[]; admin?: boolean }> = [
   { pattern: /^\/api\/jobs$/, methods: ["GET", "POST"] },
   { pattern: /^\/api\/jobs\/[^/]+$/, methods: ["GET"] },
@@ -14,19 +13,13 @@ const routes: Array<{ pattern: RegExp; methods: string[]; admin?: boolean }> = [
   { pattern: /^\/api\/admin\/reconcile$/, methods: ["POST"], admin: true },
   { pattern: /^\/api\/admin\/faults\/[^/]+$/, methods: ["PUT", "DELETE"], admin: true },
 ];
-function json(body: unknown, status: number, requestId: string, extra: HeadersInit = {}): Response {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Request-ID": requestId, ...extra } });
-}
-function error(code: string, message: string, status: number, requestId: string, extra: HeadersInit = {}): Response {
-  return json({ error: { code, message, request_id: requestId } }, status, requestId, extra);
-}
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const id = crypto.randomUUID();
     if (url.pathname === "/api/health") {
       if (request.method !== "GET") return error("METHOD_NOT_ALLOWED", "Use GET.", 405, id, { Allow: "GET" });
-      return json({ service: "salesflow-api", status: "bootstrap", milestone: "M1", pipeline_ready: false, environment: env.ENV_NAME, version: APP_VERSION, request_id: id }, 200, id);
+      return json({ service: "salesflow-api", status: "ingestion_ready", milestone: "M3", pipeline_ready: false, environment: env.ENV_NAME, version: APP_VERSION, request_id: id }, 200, id);
     }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     const route = routes.find(r => r.pattern.test(url.pathname));
@@ -37,7 +30,18 @@ export default {
     if (!token || (!isAdmin && token !== env.API_TOKEN)) return error("UNAUTHORIZED", "A valid bearer token is required.", 401, id);
     if (route.admin && !isAdmin) return error("FORBIDDEN", "An admin token is required.", 403, id);
     if (!route.methods.includes(request.method)) return error("METHOD_NOT_ALLOWED", "Method not supported.", 405, id, { Allow: route.methods.join(", ") });
-    return error("NOT_IMPLEMENTED", "This operation is specified for M3–M6; M1 provides the project foundation.", 501, id);
+    try {
+      if (url.pathname === "/api/jobs") return request.method === "POST" ? await createJob(request, env, id) : await listJobs(url, env, id);
+      const source = /^\/api\/jobs\/([^/]+)\/source$/.exec(url.pathname);
+      if (source) return await uploadSource(request, env, source[1], id);
+      const job = /^\/api\/jobs\/([^/]+)$/.exec(url.pathname);
+      if (job) return json(await detail(env.DB, await getJob(env.DB, job[1])), 200, id);
+      return error("NOT_IMPLEMENTED", "This operation is scheduled for a later milestone.", 501, id);
+    } catch (cause) {
+      if (cause instanceof ApiError) return error(cause.code, cause.message, cause.status, id);
+      console.error(JSON.stringify({ event: "API_SERVICE_FAILURE", request_id: id }));
+      return error("SERVICE_UNAVAILABLE", "Storage or messaging is temporarily unavailable. Read the job before retrying.", 503, id);
+    }
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     console.info(JSON.stringify({ event: "M1_SCHEDULED_NOT_IMPLEMENTED", environment: env.ENV_NAME }));
