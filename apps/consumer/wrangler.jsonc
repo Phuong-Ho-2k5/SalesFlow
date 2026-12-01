@@ -4,7 +4,8 @@
   "compatibility_date": "2026-11-28",
   "workers_dev": false,
   "vars": {
-    "ENV_NAME": "local"
+    "ENV_NAME": "local",
+    "IMPORT_QUEUE_NAME": "salesflow-import-local"
   },
   "d1_databases": [
     {
@@ -31,14 +32,6 @@
         "max_retries": 3,
         "retry_delay": 5,
         "dead_letter_queue": "salesflow-dlq-local"
-      },
-      {
-        "queue": "salesflow-dlq-local",
-        "max_batch_size": 1,
-        "max_batch_timeout": 1,
-        "max_concurrency": 1,
-        "max_retries": 3,
-        "retry_delay": 5
       }
     ]
   }

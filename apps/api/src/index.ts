@@ -20,7 +20,7 @@ export default {
     const id = crypto.randomUUID();
     if (url.pathname === "/api/health") {
       if (request.method !== "GET") return error("METHOD_NOT_ALLOWED", "Use GET.", 405, id, { Allow: "GET" });
-      return json({ service: "salesflow-api", status: "ingestion_ready", milestone: "M3", pipeline_ready: false, environment: env.ENV_NAME, version: APP_VERSION, request_id: id }, 200, id);
+      return json({ service: "salesflow-api", status: env.PIPELINE_READY === "true" ? "pipeline_enabled" : "ingestion_ready", milestone: "M4", pipeline_ready: env.PIPELINE_READY === "true", environment: env.ENV_NAME, version: APP_VERSION, request_id: id }, 200, id);
     }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     const route = routes.find(r => r.pattern.test(url.pathname));
