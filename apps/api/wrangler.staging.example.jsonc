@@ -1,10 +1,12 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "main": "src/index.ts",
+  "account_id": "REPLACE_WITH_REAL_ACCOUNT_ID",
   "compatibility_date": "2026-11-28",
   "workers_dev": true,
   "vars": {
-    "ENV_NAME": "staging"
+    "ENV_NAME": "staging",
+    "PIPELINE_READY": "false"
   },
   "d1_databases": [
     {
@@ -34,11 +36,6 @@
         "binding": "IMPORT_QUEUE",
         "queue": "salesflow-import-staging"
       }
-    ]
-  },
-  "triggers": {
-    "crons": [
-      "*/5 * * * *"
     ]
   }
 }
