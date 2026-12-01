@@ -31,6 +31,19 @@ test('preflight does not equate list success or unauthenticated output with writ
   const report = await collectPreflight({run:args => args[0] === 'whoami' ? {status:0,stdout:JSON.stringify({loggedIn:false})} : {status:0,stdout:'[]'}, nowMs:now});
   assert.notEqual(report.cloud.authentication.status,'PASS'); assert.notEqual(report.cloud.d1_permissions.status,'PASS'); assert.equal(report.status,'CLOUD_BLOCKED');
 });
+test('manual plan and quota evidence survives an authentication outage and is reused only for its original account', async () => {
+  const initial=gate();
+  const run=loggedIn=>args=>args[0]==='whoami'?{status:0,stdout:JSON.stringify({loggedIn,accounts:[{id:account}],tokenPermissions:['d1:write','queues:write','r2:write']})}:{status:0,stdout:'[]'};
+  const outage=await collectPreflight({run:run(false),previous:initial,nowMs:now});
+  assert.equal(outage.status,'CLOUD_BLOCKED');assert.notEqual(outage.cloud.workers_plan.status,'PASS');
+  const restored=await collectPreflight({run:run(true),previous:outage,nowMs:now+1000});
+  assert.deepEqual(restored.cloud.workers_plan,initial.cloud.workers_plan);assert.deepEqual(restored.cloud.remaining_quotas,initial.cloud.remaining_quotas);
+});
+test('staging rejects alternate R2 jurisdictions and any route publishing outside the reviewed workers.dev topology', async () => {
+  for(const mutate of [c=>c.consumer.r2_buckets[0].jurisdiction='eu',c=>c.api.r2_buckets[0].jurisdiction='eu',c=>c.consumer.route='existing.example.com/*',c=>c.api.routes=[{pattern:'existing.example.com/*',zone_name:'example.com'}]]) {
+    const cfg=await configs();mutate(cfg);assert.throws(()=>validateStagingConfigs(cfg));
+  }
+});
 test('staging validates identical bindings, no placeholders, Queue policy and no unimplemented triggers', async () => {
   const c = await configs(); const bundle = validateStagingConfigs(c);
   assert.equal(bundle.account_fingerprint,fingerprint); assert.doesNotThrow(() => validatePreflight(gate(),bundle,now));

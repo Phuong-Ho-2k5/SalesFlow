@@ -12,7 +12,7 @@ export async function readJob(db: D1Database, id: string): Promise<ConsumerJob |
 }
 export async function claimJob(db: D1Database, message: ImportMessageV1, queueMessageId: string, nowMs: number): Promise<ClaimResult> {
   const token = crypto.randomUUID();
-  const result = await db.batch([
+  const result = await db.batch<ConsumerJob>([
     db.prepare(`UPDATE jobs SET status='PROCESSING',lease_token=?,lease_until_ms=?,attempt_count=attempt_count+1,
       started_at_ms=COALESCE(started_at_ms,?),updated_at_ms=?,last_error_code=NULL,last_error_message=NULL
       WHERE id=? AND generation=? AND status IN ('QUEUED','RETRY_PENDING') AND source_uploaded_at_ms IS NOT NULL AND accepted_at_ms IS NOT NULL`)
@@ -20,8 +20,10 @@ export async function claimJob(db: D1Database, message: ImportMessageV1, queueMe
     db.prepare(`INSERT INTO job_attempts (id,job_id,generation,attempt_no,queue_message_id,lease_token,started_at_ms,outcome)
       SELECT ?,id,generation,attempt_count,?,?,?,'ACTIVE' FROM jobs WHERE id=? AND generation=? AND lease_token=? AND status='PROCESSING'`)
       .bind(crypto.randomUUID(), queueMessageId, token, nowMs, message.job_id, message.generation, token),
+    db.prepare("SELECT * FROM jobs WHERE id=?").bind(message.job_id),
   ]);
-  const row = await readJob(db, message.job_id);
+  // Return the claimed row in the confirmed transaction; a second read can fail after ownership was acquired.
+  const row = result[2].results[0] ?? null;
   if (result[0].meta.changes === 1 && row?.lease_token === token) return { kind: "claimed", job: row as ClaimedJob };
   if (!row) return { kind: "skip", reason: "missing" };
   if (row.generation !== message.generation) return { kind: "skip", reason: "stale" };

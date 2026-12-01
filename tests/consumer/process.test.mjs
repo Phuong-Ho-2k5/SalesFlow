@@ -32,6 +32,17 @@ before(async () => { h = await createWorkerHarness(`
         const value=target[key];return typeof value==='function'?value.bind(target):value;
       }})};
     }
+    if(fault==='claim_read') {
+      function wrap(statement) { return new Proxy(statement,{get(target,key){
+        if(key==='bind')return(...values)=>wrap(target.bind(...values));
+        if(key==='first')return()=>{throw new Error('transient standalone claim read failure');};
+        const value=target[key];return typeof value==='function'?value.bind(target):value;
+      }}); }
+      env={...env,DB:new Proxy(db,{get(target,key){
+        if(key==='prepare')return sql=>sql==='SELECT * FROM jobs WHERE id=?'?wrap(target.prepare(sql)):target.prepare(sql);
+        const value=target[key];return typeof value==='function'?value.bind(target):value;
+      }})};
+    }
     if (action==='queue') {
       let ack=0,retry=0,delay;
       await consumer.queue({queue:fault==='unknown_queue'?'other-queue':env.IMPORT_QUEUE_NAME,messages:[{id:crypto.randomUUID(),body,ack(){ack++;},retry(options){retry++;delay=options.delaySeconds;}}]},env);
@@ -89,6 +100,12 @@ test('unknown commit outcome rereads the canonical terminal state instead of ret
   assert.equal((await run(job, 'unknown_commit')).disposition, 'ack');
   assert.equal((await row(job.id)).status, 'DONE');
   assert.equal((await row(job.id)).attempt_count, 1);
+});
+test('a confirmed claim never depends on a fallible standalone D1 read before processing', async () => {
+  const job=await prepared();
+  assert.equal((await run(job,'claim_read')).disposition,'ack');
+  assert.equal((await row(job.id)).status,'DONE');
+  assert.equal((await row(job.id)).attempt_count,1);
 });
 test('bounded source stream is cancelled before parsing and retries', async () => {
   const job = await prepared('x'.repeat(100));

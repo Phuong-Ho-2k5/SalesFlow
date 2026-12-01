@@ -59,13 +59,23 @@ async function prepareCases(options) {
     { kind: 'synthetic-invalid', bytes: invalid, expected: null, metadata: { ...common, dataset_id: 'synthetic-fixture', cohort_id: 'm4-invalid-v1', manifest_hash: sha256(invalid), source_id: 'm4-invalid', source_label: 'Synthetic invalid schema', report_date: '2011-11-01', filename: 'synthetic-invalid.csv', size_bytes: invalid.length, sha256: sha256(invalid) } },
   ];
 }
+async function observedEnvironment(http, info) {
+  const {response,json}=await http.request('/health'),health=json();
+  assert.equal(health.environment,info.environment,'Server environment differs from the intended smoke target.');
+  assert.equal(health.milestone,'M4','Target does not advertise the M4 contract.');
+  if(response.url)assert.equal(new URL(response.url).origin,info.origin,'Health response came from a different origin.');
+  return {environment:health.environment,milestone:health.milestone,base_url:info.origin};
+}
 export async function uploadM4Cases(options) {
   const info = target(options), prepared = await prepareCases(options), http = client(options);
-  const evidence = { schema_version: 1, phase: 'uploaded', started_at: new Date().toISOString(), environment: info.environment, base_url: info.origin, namespace: options.namespace, cases: [] };
+  const observed_health=await observedEnvironment(http,info);
+  const evidence = { schema_version: 1, phase: 'uploaded', started_at: new Date().toISOString(), environment: observed_health.environment, observed_health, base_url: info.origin, namespace: options.namespace, cases: [] };
+  try {
   for (const item of prepared) {
     const created = (await http.request('/jobs', { method: 'POST', contentType: 'application/json', body: JSON.stringify(item.metadata), expected: [200, 201] })).json();
     const record = { kind: item.kind, id: created.id, generation: created.generation, metadata: item.metadata, expected: item.expected };
     evidence.cases.push(record);
+    await options.onProgress?.(evidence);
     try {
       await http.request(`/jobs/${record.id}/source`, { method: 'PUT', contentType: 'text/csv', generation: record.generation, body: item.bytes, expected: [200, 202] });
     } catch (error) {
@@ -75,12 +85,16 @@ export async function uploadM4Cases(options) {
         if (canonical.generation !== record.generation || canonical.source_uploaded_at === null || canonical.source_uploaded_at === undefined) throw error;
       } catch { const failure = new Error(`Upload not confirmed for job ${record.id}. Read the job before retrying.`); failure.evidence = evidence; throw failure; }
     }
+    record.source_accepted=true;
+    await options.onProgress?.(evidence);
   }
+  } catch (error) { error.evidence=evidence;throw error; }
   return evidence;
 }
 function assertUploaded(options, uploaded) {
   const info = target(options);
   assert.equal(uploaded.schema_version, 1); assert.equal(uploaded.base_url, info.origin); assert.equal(uploaded.namespace, options.namespace);
+  assert.equal(uploaded.environment,info.environment,'Uploaded evidence environment differs from the intended target.');
   assert.equal(uploaded.cases?.length, 2);
   assert.deepEqual(uploaded.cases.map(c => c.kind), ['uci', 'synthetic-invalid']);
   for (const c of uploaded.cases) {
@@ -92,6 +106,7 @@ const safeText = value => /^[\s\u0000-\u001f]*[=+\-@]|^[\t\r\n]/u.test(value) ? 
 export async function verifyM4Cases(options, uploaded) {
   assertUploaded(options, uploaded);
   const http = client(options), cases = [];
+  const observed_health=await observedEnvironment(http,target(options));
   for (const item of uploaded.cases) {
     let job;
     while (true) {
@@ -125,7 +140,7 @@ export async function verifyM4Cases(options, uploaded) {
     }
     cases.push(record);
   }
-  return { schema_version: 1, status: 'PASS', phase: 'verified', checked_at: new Date().toISOString(), environment: uploaded.environment, base_url: uploaded.base_url, namespace: uploaded.namespace, cases };
+  return { schema_version: 1, status: 'PASS', phase: 'verified', checked_at: new Date().toISOString(), environment: observed_health.environment, observed_health, base_url: uploaded.base_url, namespace: uploaded.namespace, cases };
 }
 export async function runM4Smoke(options) {
   const started = Date.now(), uploaded = await uploadM4Cases(options);

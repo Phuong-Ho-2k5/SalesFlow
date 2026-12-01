@@ -15,9 +15,18 @@ export async function collectPreflight({ run, previous, nowMs = Date.now(), acco
   const authenticated = who.status === 0 && session?.loggedIn === true && /^[a-f0-9]{32}$/i.test(selectedId ?? '');
   const account_fingerprint = authenticated ? fingerprint(selectedId) : null;
   const scopes = new Set(strings(session?.tokenPermissions));
+  const manual_checks_by_account = structuredClone(previous?.manual_checks_by_account ?? {});
+  if (/^[a-f0-9]{64}$/i.test(previous?.account_fingerprint ?? '')) {
+    const stored = manual_checks_by_account[previous.account_fingerprint] ?? {};
+    for (const key of ['workers_plan','remaining_quotas']) {
+      const value=previous?.cloud?.[key];
+      if (value && ['PASS','FAIL','BLOCKED'].includes(value.status)) stored[key]=value;
+    }
+    manual_checks_by_account[previous.account_fingerprint]=stored;
+  }
   const saved = key => {
-    const value = previous?.cloud?.[key], age = nowMs - Date.parse(value?.checked_at);
-    return account_fingerprint && previous?.account_fingerprint === account_fingerprint && value && Number.isFinite(age) && age >= -300000 && age <= dayMs
+    const value = manual_checks_by_account[account_fingerprint]?.[key], age = nowMs - Date.parse(value?.checked_at);
+    return account_fingerprint && value && Number.isFinite(age) && age >= -300000 && age <= dayMs
       ? value : check('UNVERIFIED', 'Requires fresh account-specific plan/usage evidence; authentication alone is insufficient.');
   };
   const cloud = {
@@ -34,5 +43,5 @@ export async function collectPreflight({ run, previous, nowMs = Date.now(), acco
     else if (authenticated && result.status === 0 && scopes.has(scope)) cloud[key] = check('PASS', 'Read-only service probe succeeded and the current token declares the required write scope.');
     else cloud[key] = check('UNVERIFIED', 'Service read probe or required write scope is not confirmed. No resource was created.');
   }
-  return { schema_version: 1, milestone: 'M4', checked_at, account_fingerprint, status: Object.values(cloud).every(c => c.status === 'PASS') ? 'READY_FOR_STAGING' : 'CLOUD_BLOCKED', cloud, probes, cloud_resources_created: false, billing_activated: false, cloud_deployment_performed: false };
+  return { schema_version: 1, milestone: 'M4', checked_at, account_fingerprint, manual_checks_by_account, status: Object.values(cloud).every(c => c.status === 'PASS') ? 'READY_FOR_STAGING' : 'CLOUD_BLOCKED', cloud, probes, cloud_resources_created: false, billing_activated: false, cloud_deployment_performed: false };
 }

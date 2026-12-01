@@ -16,6 +16,9 @@ export function validateStagingConfigs(input) {
     assert.match(db.database_id,/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i);
     assert.ok(!db.database_id.startsWith('00000000-'),'Local placeholder D1 cannot be deployed.');
     assert.equal(db.migrations_dir,'../../migrations'); assert.equal(bucket.binding,'FILES'); assert.equal(bucket.bucket_name,'salesflow-files-staging');
+    assert.equal(bucket.jurisdiction,undefined,'Only the reviewed default R2 jurisdiction is supported.');
+    assert.equal(cfg.route,undefined,'Custom-domain routing is outside the staging topology.');
+    assert.ok(cfg.routes === undefined || (Array.isArray(cfg.routes) && cfg.routes.length === 0),'Staging must not attach to existing domain routes.');
     assert.equal(cfg.triggers?.crons?.length ?? 0,0,'Cron is deferred to M5.');
     assert.ok(!/REPLACE_WITH|00000000-0000-0000-0000-000000000001|salesflow-(?:api|consumer|files|import|dlq)-local/.test(JSON.stringify(cfg)), 'Config contains local resources or placeholders.');
   }
