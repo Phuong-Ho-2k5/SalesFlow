@@ -22,6 +22,7 @@
     "db:migrate:local": "node scripts/migrate-local.mjs",
     "test": "node --test tests/api/*.test.mjs",
     "test:api": "node --test tests/api/*.test.mjs",
+    "test:consumer": "node --test tests/consumer/*.test.mjs",
     "test:api:http": "node scripts/check-api-http.mjs",
     "dev": "node scripts/run-local.mjs",
     "dev:stack": "node scripts/run-local.mjs --stack",
