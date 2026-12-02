@@ -11,6 +11,7 @@ export interface JobRow extends Omit<CreateJobInput, "sha256"> {
   accepted_at_ms: number | null; started_at_ms: number | null; finished_at_ms: number | null;
   attempt_count: number; result_json: string | null; last_error_code: string | null;
   last_error_message: string | null; publish_pending: number;
+  report_json_key: string | null; report_csv_key: string | null; errors_csv_key: string | null;
 }
 const SELECT_JOB = `SELECT j.*, COALESCE((SELECT o.state='PENDING' FROM outbox o WHERE o.job_id=j.id AND o.generation=j.generation),0) AS publish_pending FROM jobs j`;
 const iso = (ms: number | null) => ms === null ? null : new Date(ms).toISOString();

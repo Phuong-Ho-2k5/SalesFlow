@@ -1,5 +1,6 @@
 export interface Env {
   ENV_NAME: string;
+  PIPELINE_READY?: string;
   API_TOKEN?: string;
   ADMIN_TOKEN?: string;
   ASSETS: Fetcher;

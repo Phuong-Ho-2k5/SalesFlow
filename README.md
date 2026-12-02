@@ -29,7 +29,9 @@ Dữ liệu thực nghiệm sử dụng bộ **UCI Online Retail**, chuyển đ�
 
 ## Trạng thái
 
-Project có core xử lý CSV offline và oracle Python độc lập, cùng cohort UCI gồm 50 snapshot. API đã hỗ trợ tạo job chống trùng, liệt kê/đọc job, nhận CSV vào R2, ghi job/outbox trong D1 transaction và publish vào Queue. Upload kiểm tra giới hạn 64 KiB, size/SHA-256 và generation; source đã lưu không bị ghi đè. Consumer xử lý CSV, báo cáo, recovery và triển khai cloud đang được phát triển; các API tương ứng vẫn trả `501 NOT_IMPLEMENTED`.
+M4 đã có pipeline hoàn chỉnh ở local: API tiếp nhận CSV bất biến vào R2, lưu job/outbox trong D1 và publish vào Queue; Consumer claim theo lease/generation, kiểm tra checksum, xử lý CSV và chốt `DONE` hoặc `REJECTED`. API tải report JSON/CSV hoặc CSV lỗi chỉ từ artifact đã commit. Cohort 50 snapshot UCI khớp oracle độc lập khi chạy qua Queue/Consumer.
+
+Trạng thái hiện tại là **LOCAL_READY / CLOUD_BLOCKED**: chưa tạo resource hoặc deploy cloud; tài khoản yêu cầu kích hoạt R2, Workers plan/quota chưa xác minh đủ. Người dùng chọn hoàn thiện local trước. Cron recovery, DLQ audit, replay/revision, daily report và giao diện upload còn ở các mốc sau.
 
 ## Chạy local
 
@@ -44,16 +46,18 @@ npm run db:migrate:local
 npm run check
 npm test
 npm run build:check
-npm run dev
+npm run dev:stack
 ```
 
-Mở http://127.0.0.1:8787; health tại `/api/health` trả `milestone=M3`, `pipeline_ready=false`. Job đã nhận dừng ở `QUEUED` vì Consumer chưa triển khai. `npm run dev:stack` chạy đồng thời hai Worker; Consumer hiện chỉ là stub retry.
+Mở http://127.0.0.1:8787. `npm run dev:stack` chạy cả API và Consumer dùng chung D1/R2 local; job hợp lệ có thể hoàn tất thành DONE. `npm run dev` chỉ chạy API, phù hợp kiểm tra tiếp nhận M3.
+
+Health trả `milestone=M4`; `pipeline_ready` mặc định false vì cờ này chỉ được bật trên deployment đã kiểm chứng, không phải live-probe D1/R2/Queue. Cờ false không tắt Consumer khi chạy local stack.
 
 `setup:local` tạo token riêng trong `apps/api/.dev.vars`, không in giá trị hoặc ghi đè file đã có. Secret và dữ liệu runtime local đã được loại khỏi Git.
 
 ## Kiểm tra API tiếp nhận
 
-`npm test` chạy integration trên workerd/Miniflare với D1, R2 và Queue local tách biệt, không cần raw XLSX hay docs. Các ca kiểm tra gồm upload đồng thời, rollback D1, lỗi R2/Queue và đọc lại đúng checksum cả 50 CSV UCI đã commit.
+`npm test` chạy API, Consumer, pipeline và script tests trên workerd/Miniflare với D1, R2 và Queue local tách biệt, không cần raw XLSX hay docs. Các ca kiểm tra gồm upload đồng thời, rollback D1, lỗi R2/Queue, lease/generation, artifact không được công bố trước commit và 50 CSV UCI qua Queue/Consumer khớp full oracle.
 
 Khi `npm run dev` đang chạy, mở terminal khác để chạy smoke test HTTP bằng Postman CLI đã cài:
 
@@ -63,6 +67,14 @@ npm run test:api:http
 
 Lệnh đọc API token local, chạy collection ở [tests/api/m3.postman_collection.json](tests/api/m3.postman_collection.json) rồi xóa file environment tạm. Mỗi lượt dùng namespace mới; job thử nghiệm được giữ trong D1 local. Lệnh này kiểm tra tiếp nhận, chưa kiểm tra xử lý nền hay tạo báo cáo.
 
+Với `npm run dev:stack` đang chạy, kiểm tra cả xử lý nền và tải artifact bằng:
+
+```sh
+npm run test:m4:http
+```
+
+Runner kiểm tra provenance/checksum trước khi tạo hai job: một UCI và một synthetic sai schema. Uploader process kết thúc trước khi verifier poll/download, deadline xử lý tối đa 120 giây. Collection [M4](tests/api/m4.postman_collection.json) kiểm tra 10 request/21 assertion; environment secret tạm được xóa, run không gửi lên workspace. Job thử được giữ trong D1. Evidence local lưu trong `docs/evidence/m4-local-smoke.json`.
+
 API dùng `Authorization: Bearer <API_TOKEN>` hoặc admin token:
 
 | Thao tác | API | Kết quả |
@@ -71,6 +83,10 @@ API dùng `Authorization: Bearer <API_TOKEN>` hoặc admin token:
 | Nhận file | `PUT /api/jobs/{id}/source`, `Content-Type: text/csv`, `X-Job-Generation: 0` | `202` source/outbox bền vững, `200` upload lại |
 | Xem job | `GET /api/jobs/{id}` | Metadata, status, timestamps, attempts, `publish_pending` |
 | Danh sách | `GET /api/jobs?dataset_namespace=demo&limit=25` | Lọc thêm `source_id`, `report_date`, `status`; phân trang bằng `next_cursor` |
+| Tải report | `GET /api/jobs/{id}/report?format=json` hoặc `format=csv` (mặc định) | SnapshotResult JSON hoặc product CSV của job DONE |
+| Tải lỗi | `GET /api/jobs/{id}/errors` | CSV lỗi của job REJECTED |
+
+Artifact chưa sẵn sàng trả `409 ARTIFACT_NOT_READY`; terminal không có loại artifact đó trả `404 ARTIFACT_NOT_FOUND`. Object đã commit bị mất/lỗi lưu trữ trả `503 SERVICE_UNAVAILABLE`. CSV tải về neutralize ô chuỗi có thể bị spreadsheet hiểu là công thức; JSON giữ nguyên giá trị. Số tiền là integer pence/GBP.
 
 Metadata bắt buộc: `dataset_namespace`, `dataset_id`, `cohort_id`, `manifest_hash`, `source_id`, `source_label`, `report_date`, `currency`, `business_timezone`, `filename`, `size_bytes`, `sha256`. Với UCI, lấy metadata từ `data/manifests/uci-v1.json`, hash bytes manifest cho `manifest_hash`, giữ `currency=GBP` và `business_timezone=Europe/London`.
 
@@ -88,4 +104,4 @@ npm run verify:core -- --manifest data/manifests/uci-v1.json --prepared data/pre
 - [Thiết kế hệ thống](docs/system-design.md) và [SQL thiết kế](docs/design/schema.sql).
 - [Preflight hiện tại](docs/preflight.md).
 
-`npm run preflight` kiểm tra đăng nhập Cloudflare và cập nhật hồ sơ môi trường, không lưu thông tin tài khoản/credential. Quyền dịch vụ, R2 subscription và quota phải được xác minh trước khi triển khai cloud. Cấu hình hiện tại dùng local; lệnh deploy đang được chặn trong scaffold.
+`npm run preflight` chỉ đọc trạng thái Cloudflare, ghi evidence M4 riêng và giữ các xác minh thủ công còn mới/cùng account; không ghi đè tài liệu preflight. Exit 2 khi cloud gate chưa đủ; không tạo resource hoặc kích hoạt billing. Lệnh deploy mặc định bị chặn; staging yêu cầu hai config thật, account/bindings nhất quán, preflight PASS còn mới và source đã commit. Xem [runbook triển khai](docs/m4-deployment-runbook.md), [kết quả M4 local](docs/M4-summary.md).

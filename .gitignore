@@ -1,6 +1,10 @@
 # Documentation (local only)
 /docs/
 
+# Account-specific deployment configs (templates remain tracked)
+apps/api/wrangler.staging.jsonc
+apps/consumer/wrangler.staging.jsonc
+
 # Dependencies and build output
 node_modules/
 dist/
