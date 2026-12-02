@@ -35,5 +35,10 @@
         "queue": "salesflow-import-local"
       }
     ]
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
   }
 }

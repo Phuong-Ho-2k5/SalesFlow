@@ -2,6 +2,7 @@ import { MAX_FILE_BYTES, processSnapshot } from "@salesflow/core";
 import { parseImportMessage } from "./message.ts";
 import { claimJob, commitJob, readJob, releaseForRetry } from "./state.ts";
 import { writeArtifacts } from "./artifacts.ts";
+import { faultApplies } from "./faults.ts";
 import type { ClaimedJob, ConsumerEnv } from "./types.ts";
 
 class SourceIntegrityError extends Error {}
@@ -53,11 +54,14 @@ export async function processImport(env: ConsumerEnv, body: unknown, queueMessag
     if (claim.kind === "skip") return "ack";
     if (claim.kind === "retry") return "retry";
     job = claim.job;
+    if (await faultApplies(env, job, "before_process", Date.now())) throw new Error("INJECTED_FAILURE");
     const bytes = await readSource(env, job);
     const outcome = processSnapshot(bytes, { source_id: job.source_id, report_date: job.report_date, currency: job.currency, business_timezone: job.business_timezone });
     const output = await writeArtifacts(env.FILES, job, outcome);
+    if (await faultApplies(env, job, "after_output_before_commit", Date.now())) return "retry";
     if (!await commitJob(env.DB, job, output, Date.now())) return afterFailure(env, job, "LEASE_LOST");
     console.info(JSON.stringify({ event: "SNAPSHOT_COMMITTED", job_id: job.id, generation: job.generation, attempt: job.attempt_count, status: output.status }));
+    if (await faultApplies(env, job, "after_commit_before_ack", Date.now())) return "retry";
     return "ack";
   } catch (cause) {
     const code = cause instanceof SourceIntegrityError ? "SOURCE_INTEGRITY_ERROR" : "PIPELINE_SERVICE_FAILURE";

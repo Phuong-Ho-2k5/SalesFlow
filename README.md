@@ -29,9 +29,9 @@ Dữ liệu thực nghiệm sử dụng bộ **UCI Online Retail**, chuyển đ�
 
 ## Trạng thái
 
-M4 đã có pipeline hoàn chỉnh ở local: API tiếp nhận CSV bất biến vào R2, lưu job/outbox trong D1 và publish vào Queue; Consumer claim theo lease/generation, kiểm tra checksum, xử lý CSV và chốt `DONE` hoặc `REJECTED`. API tải report JSON/CSV hoặc CSV lỗi chỉ từ artifact đã commit. Cohort 50 snapshot UCI khớp oracle độc lập khi chạy qua Queue/Consumer.
+M5 đã có reliability/recovery ở local: publisher có token/epoch và budget; Consumer audit DLQ trước ack; Cron/admin đối soát upload dở, outbox và lease hết hạn; admin replay/revision theo generation. Fault injection có TTL chỉ bật trên staging, được kiểm chứng bằng bindings Miniflare local trong integration tests. Daily report và UI/CLI đầy đủ thuộc M6.
 
-Trạng thái hiện tại là **LOCAL_READY / CLOUD_BLOCKED**: chưa tạo resource hoặc deploy cloud; tài khoản yêu cầu kích hoạt R2, Workers plan/quota chưa xác minh đủ. Người dùng chọn hoàn thiện local trước. Cron recovery, DLQ audit, replay/revision, daily report và giao diện upload còn ở các mốc sau.
+Trạng thái là **LOCAL_READY / CLOUD_BLOCKED** sau khi các kiểm tra local pass. Cloud còn gate R2 activation, Workers plan/quota và triển khai staging. Chỉ đánh M5 DONE sau evidence DLQ và Cron cloud thật. Xem [M5 summary](docs/M5-summary.md), [runbook staging](docs/m5-deployment-runbook.md) và [cloud checklist](docs/evidence/m5-cloud-checklist.md).
 
 ## Chạy local
 
@@ -51,7 +51,7 @@ npm run dev:stack
 
 Mở http://127.0.0.1:8787. `npm run dev:stack` chạy cả API và Consumer dùng chung D1/R2 local; job hợp lệ có thể hoàn tất thành DONE. `npm run dev` chỉ chạy API, phù hợp kiểm tra tiếp nhận M3.
 
-Health trả `milestone=M4`; `pipeline_ready` mặc định false vì cờ này chỉ được bật trên deployment đã kiểm chứng, không phải live-probe D1/R2/Queue. Cờ false không tắt Consumer khi chạy local stack.
+Health trả `milestone=M5`; `pipeline_ready` mặc định false vì cờ này chỉ được bật trên deployment đã kiểm chứng, không phải live-probe D1/R2/Queue. Cờ false không tắt Consumer khi chạy local stack.
 
 `setup:local` tạo token riêng trong `apps/api/.dev.vars`, không in giá trị hoặc ghi đè file đã có. Secret và dữ liệu runtime local đã được loại khỏi Git.
 
@@ -90,7 +90,7 @@ Artifact chưa sẵn sàng trả `409 ARTIFACT_NOT_READY`; terminal không có l
 
 Metadata bắt buộc: `dataset_namespace`, `dataset_id`, `cohort_id`, `manifest_hash`, `source_id`, `source_label`, `report_date`, `currency`, `business_timezone`, `filename`, `size_bytes`, `sha256`. Với UCI, lấy metadata từ `data/manifests/uci-v1.json`, hash bytes manifest cho `manifest_hash`, giữ `currency=GBP` và `business_timezone=Europe/London`.
 
-Nếu Queue lỗi, source/outbox đã lưu vẫn được tiếp nhận với `publish_pending=true`. Upload lại đúng bytes/generation thử publish lại; đối soát tự động bằng Cron thuộc phần recovery tiếp theo. Request sai metadata, size hoặc checksum không nhận file và có thể sửa request để thử lại. Sau lỗi `503`, đọc lại job trước khi retry vì R2 có thể đã ghi source.
+Nếu Queue lỗi, source/outbox đã lưu vẫn được tiếp nhận với `publish_pending=true`. Upload lại đúng bytes/generation thử publish lại; Cron M5 sẽ đối soát có giới hạn; hết budget cần operator kiểm tra. Request sai metadata, size hoặc checksum không nhận file và có thể sửa request để thử lại. Sau lỗi `503`, đọc lại job trước khi retry vì R2 có thể đã ghi source.
 
 ## Tài liệu
 
@@ -105,3 +105,11 @@ npm run verify:core -- --manifest data/manifests/uci-v1.json --prepared data/pre
 - [Preflight hiện tại](docs/preflight.md).
 
 `npm run preflight` chỉ đọc trạng thái Cloudflare, ghi evidence M4 riêng và giữ các xác minh thủ công còn mới/cùng account; không ghi đè tài liệu preflight. Exit 2 khi cloud gate chưa đủ; không tạo resource hoặc kích hoạt billing. Lệnh deploy mặc định bị chặn; staging yêu cầu hai config thật, account/bindings nhất quán, preflight PASS còn mới và source đã commit. Xem [runbook triển khai](docs/m4-deployment-runbook.md), [kết quả M4 local](docs/M4-summary.md).
+
+## Kiểm chứng M5 local
+
+Áp migration mới bằng npm run db:migrate:local, mở npm run dev:stack, rồi chạy npm run test:m5:http ở terminal khác. Runner kiểm tra revision, generation cũ, quyền admin, reconcile tối đa10 candidates và báo cáo chính xác; Postman CLI chạy collection local rồi xóa credentials tạm. npm run test:m4:http tiếp tục kiểm tra hợp đồng M4 trên health M5.
+
+npm test còn kiểm tra retry tới DLQ thật trong Miniflare, audit/replay, lease hết hạn, lỗi trước/sau commit và 50 UCI snapshot khớp oracle. App local không bật fault endpoint; tests mô phỏng staging bằng bindings local. Cron không tự tick trong Wrangler dev; scheduled handler được test local riêng. Chưa có bằng chứng Cron cloud.
+
+Replay: POST /api/jobs/{id}/replay (admin, DEAD_LETTER đã audit). Revision: POST /api/jobs/{id}/revision (admin, REJECTED/UPLOAD_FAILED; body filename/size_bytes/sha256). Cả hai yêu cầu X-Job-Generation; đọc lại job trước khi thử lại request có kết quả mơ hồ. POST /api/admin/reconcile dùng admin trên local/staging. Recovery lease tối đa2 lần/generation; auto publish tối đa3 lần/epoch, delay5 phút. Exhaustion giữ job/outbox để operator xử lý, không giả DLQ/SENT.

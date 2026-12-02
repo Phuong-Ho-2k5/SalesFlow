@@ -37,5 +37,10 @@
         "queue": "salesflow-import-staging"
       }
     ]
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
   }
 }

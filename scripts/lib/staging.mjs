@@ -5,6 +5,8 @@ const sha = text => createHash('sha256').update(text).digest('hex');
 const requiredChecks = ['authentication','workers_plan','d1_permissions','queues_permissions','r2_subscription','remaining_quotas'];
 export function validateStagingConfigs(input) {
   const { api, consumer, apiPath, consumerPath } = input;
+  const milestone = input.milestone ?? 'M4';
+  assert.ok(['M4','M5'].includes(milestone),'Only M4 or M5 deployment policies are supported.');
   assert.ok(apiPath && consumerPath && apiPath !== consumerPath, 'Explicit separate API/Consumer config paths are required.');
   for (const [kind, cfg] of [['api',api],['consumer',consumer]]) {
     assert.equal(cfg.name, `salesflow-${kind}-staging`, 'Only the named SalesFlow staging Workers may be deployed.');
@@ -19,7 +21,7 @@ export function validateStagingConfigs(input) {
     assert.equal(bucket.jurisdiction,undefined,'Only the reviewed default R2 jurisdiction is supported.');
     assert.equal(cfg.route,undefined,'Custom-domain routing is outside the staging topology.');
     assert.ok(cfg.routes === undefined || (Array.isArray(cfg.routes) && cfg.routes.length === 0),'Staging must not attach to existing domain routes.');
-    assert.equal(cfg.triggers?.crons?.length ?? 0,0,'Cron is deferred to M5.');
+    assert.deepEqual(cfg.triggers?.crons ?? [],milestone==='M5' && kind==='api'?['*/5 * * * *']:[],'Unexpected Cron topology.');
     assert.ok(!/REPLACE_WITH|00000000-0000-0000-0000-000000000001|salesflow-(?:api|consumer|files|import|dlq)-local/.test(JSON.stringify(cfg)), 'Config contains local resources or placeholders.');
   }
   assert.equal(api.account_id,consumer.account_id); assert.equal(api.d1_databases[0].database_id,consumer.d1_databases[0].database_id);
@@ -28,13 +30,19 @@ export function validateStagingConfigs(input) {
   assert.equal(api.assets?.binding,'ASSETS'); assert.equal(api.assets?.directory,'./public');
   assert.ok(['true','false'].includes(api.vars.PIPELINE_READY), 'Explicit deployment readiness is required.');
   assert.equal(api.queues?.producers?.length,1); assert.equal(api.queues.producers[0].binding,'IMPORT_QUEUE'); assert.equal(api.queues.producers[0].queue,'salesflow-import-staging');
-  assert.equal(consumer.queues?.consumers?.length,1,'Do not attach the unimplemented DLQ consumer.');
+  assert.equal(consumer.queues?.consumers?.length,milestone==='M5'?2:1,'Unexpected Queue consumer topology.');
   const queue=consumer.queues.consumers[0];
   assert.equal(queue.queue,'salesflow-import-staging'); assert.equal(consumer.vars.IMPORT_QUEUE_NAME,queue.queue);
   assert.equal(queue.dead_letter_queue,'salesflow-dlq-staging');
   for (const [key,value] of Object.entries({max_batch_size:1,max_batch_timeout:1,max_concurrency:1,max_retries:3,retry_delay:5})) assert.equal(queue[key],value,`Unexpected Queue setting ${key}.`);
+  if(milestone==='M5') {
+    const dlq=consumer.queues.consumers[1];
+    assert.equal(dlq.queue,'salesflow-dlq-staging');assert.equal(consumer.vars.DLQ_QUEUE_NAME,dlq.queue);
+    assert.equal(dlq.dead_letter_queue,undefined,'An audit queue must not loop back into a DLQ.');
+    for(const [key,value]of Object.entries({max_batch_size:1,max_batch_timeout:1,max_concurrency:1,max_retries:100,retry_delay:60}))assert.equal(dlq[key],value,`Unexpected DLQ setting ${key}.`);
+  }
   assert.equal(consumer.queues?.producers?.length ?? 0,0); assert.equal(api.queues?.consumers?.length ?? 0,0);
-  return { ...input, account_fingerprint: sha(api.account_id) };
+  return { ...input, milestone, account_fingerprint: sha(api.account_id) };
 }
 export function validatePreflight(report, bundle, nowMs=Date.now()) {
   const fresh = value => { const age=nowMs-Date.parse(value); return Number.isFinite(age) && age >= -300000 && age <= 86400000; };
@@ -60,5 +68,5 @@ export async function deployStaging(bundle, report, run, {nowMs=Date.now()}={}) 
     const url=result.stdout?.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/i)?.[0] ?? null;
     deployments.push({service:service.toLowerCase(),worker:service==='Consumer'?bundle.consumer.name:bundle.api.name,version_id:version,url});
   }
-  return {schema_version:1,environment:'staging',deployed_at:new Date().toISOString(),account_fingerprint:bundle.account_fingerprint,deployments};
+  return {schema_version:1,milestone:bundle.milestone,environment:'staging',deployed_at:new Date().toISOString(),account_fingerprint:bundle.account_fingerprint,deployments};
 }

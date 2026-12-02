@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 
 export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -14,12 +14,14 @@ export async function bundleSource(source) {
   return result.outputFiles[0].text;
 }
 export async function migrate(db) {
-  const schema = await readFile('migrations/0001_initial.sql', 'utf8');
-  for (const sql of schema.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(sql).run();
+  for (const name of (await readdir('migrations')).filter(n => n.endsWith('.sql')).sort()) {
+    const schema = await readFile(`migrations/${name}`, 'utf8');
+    for (const sql of schema.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(sql).run();
+  }
 }
 export async function createWorkerHarness(source) {
   const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: await bundleSource(source), compatibilityDate: '2026-11-28',
-    bindings: { ENV_NAME: 'local', API_TOKEN: 'test-api', ADMIN_TOKEN: 'test-admin', IMPORT_QUEUE_NAME: 'test-import' }, d1Databases: { DB: 'm4-test-db' }, r2Buckets: { FILES: 'm4-test-files' }, queueProducers: { IMPORT_QUEUE: 'test-import' } }));
+    bindings: { ENV_NAME: 'local', API_TOKEN: 'test-api', ADMIN_TOKEN: 'test-admin', IMPORT_QUEUE_NAME: 'test-import', DLQ_QUEUE_NAME:'test-dlq' }, d1Databases: { DB: 'm4-test-db' }, r2Buckets: { FILES: 'm4-test-files' }, queueProducers: { IMPORT_QUEUE: 'test-import' } }));
   const db = await mf.getD1Database('DB'), bucket = await mf.getR2Bucket('FILES');
   await migrate(db);
   return { mf, db, bucket, async rpc(action, args) { const r = await mf.dispatchFetch('http://localhost/rpc', { method: 'POST', body: JSON.stringify({ action, args }) }); if (!r.ok) throw new Error(await r.text()); return r.json(); }, dispose: () => mf.dispose() };
@@ -31,18 +33,23 @@ export async function seedJob(db, { bytes = fixtureCsv, status = 'QUEUED', ...ov
   return db.prepare('SELECT * FROM jobs WHERE id=?').bind(id).first();
 }
 export async function resetHarness({ db, bucket }) {
-  for (const table of ['fault_rules', 'dead_letters', 'job_attempts', 'outbox', 'jobs']) await db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['queue_anomalies', 'fault_rules', 'dead_letters', 'job_attempts', 'outbox', 'jobs']) await db.prepare(`DELETE FROM ${table}`).run();
   const objects = await bucket.list();
   if (objects.objects.length) await bucket.delete(objects.objects.map(o => o.key));
 }
 
-export async function createPipelineHarness() {
+export async function createPipelineHarness({environment='local',observeDeliveries=false} = {}) {
   const shared = { modules: true, compatibilityDate: '2026-11-28', d1Databases: { DB: 'm4-pipeline-db' }, r2Buckets: { FILES: 'm4-pipeline-files' } };
+  const consumerSource=observeDeliveries?`import consumer from './apps/consumer/src/index.ts';export default {...consumer,async queue(batch,env){
+    await consumer.queue(batch,env);
+    for(const m of batch.messages)await env.DB.prepare('INSERT INTO test_deliveries(queue_name,queue_message_id,job_id,generation) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(batch.queue,m.id,m.body.job_id,m.body.generation).run();
+  }};`:"import consumer from './apps/consumer/src/index.ts';export default consumer;";
   const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
-    { ...shared, name: 'api', script: await bundleSource("import api from './apps/api/src/index.ts';export default api;"), bindings: { ENV_NAME: 'local', API_TOKEN: 'test-api', ADMIN_TOKEN: 'test-admin', PIPELINE_READY: 'true' }, queueProducers: { IMPORT_QUEUE: 'm4-import' } },
-    { ...shared, name: 'consumer', script: await bundleSource("import consumer from './apps/consumer/src/index.ts';export default consumer;"), bindings: { ENV_NAME: 'local', IMPORT_QUEUE_NAME: 'm4-import' }, queueConsumers: { 'm4-import': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 3, retryDelay: 1, deadLetterQueue: 'm4-dlq' } } },
+    { ...shared, name: 'api', script: await bundleSource("import api from './apps/api/src/index.ts';export default api;"), bindings: { ENV_NAME: environment, API_TOKEN: 'test-api', ADMIN_TOKEN: 'test-admin', PIPELINE_READY: 'true' }, queueProducers: { IMPORT_QUEUE: 'm4-import' } },
+    { ...shared, name: 'consumer', script: await bundleSource(consumerSource), bindings: { ENV_NAME: environment, IMPORT_QUEUE_NAME: 'm4-import', DLQ_QUEUE_NAME:'m4-dlq' }, queueConsumers: { 'm4-import': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 3, retryDelay: 1, deadLetterQueue: 'm4-dlq' },'m4-dlq':{maxBatchSize:1,maxBatchTimeout:0,maxRetries:100,retryDelay:60} } },
   ] }));
   const db = await mf.getD1Database('DB', 'api'), bucket = await mf.getR2Bucket('FILES', 'api');
   await migrate(db);
+  if(observeDeliveries)await db.prepare('CREATE TABLE test_deliveries(queue_name TEXT,queue_message_id TEXT,job_id TEXT,generation INTEGER,PRIMARY KEY(queue_name,queue_message_id))').run();
   return { mf, db, bucket, baseUrl: (await mf.ready).origin, dispose: () => mf.dispose() };
 }

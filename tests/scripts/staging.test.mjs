@@ -11,6 +11,10 @@ const gate = () => ({ schema_version: 1, milestone: 'M4', account_fingerprint: f
 async function configs() {
   const api = JSON.parse(await readFile('apps/api/wrangler.staging.example.jsonc','utf8'));
   const consumer = JSON.parse(await readFile('apps/consumer/wrangler.staging.example.jsonc','utf8'));
+  // Retain an independent M4 topology after the current templates advance to M5.
+  delete api.triggers;
+  consumer.queues.consumers=consumer.queues.consumers.filter(q=>q.queue==='salesflow-import-staging');
+  delete consumer.vars.DLQ_QUEUE_NAME;
   for (const cfg of [api,consumer]) {
     cfg.account_id = account; cfg.d1_databases[0].database_id = '12345678-1234-4234-8234-123456789abc'; cfg.r2_buckets[0].bucket_name = 'salesflow-files-staging';
   }

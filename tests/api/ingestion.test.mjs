@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { migrate } from '../helpers/pipeline.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const csv = 'order_id,line_id,product_id,quantity,unit_price_pence,sold_at\nFIXTURE-001,1,DEMO-PEN,2,125,2011-11-01T09:00:00+00:00\n';
@@ -33,8 +34,7 @@ before(async () => {
   `, resolveDir: process.cwd(), sourcefile: 'test-worker.ts', loader: 'ts' }, bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2023' });
   mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-11-28', bindings: { ENV_NAME: 'local', API_TOKEN: 'test-api', ADMIN_TOKEN: 'test-admin' }, d1Databases: { DB: 'test-db' }, r2Buckets: { FILES: 'test-files' }, queueProducers: { IMPORT_QUEUE: 'test-import' } }));
   db = await mf.getD1Database('DB'); bucket = await mf.getR2Bucket('FILES');
-  const schema = await readFile('migrations/0001_initial.sql', 'utf8');
-  for (const sql of schema.split(';').map(s => s.trim()).filter(Boolean)) await db.prepare(sql).run();
+  await migrate(db);
 });
 after(async () => { await mf?.dispose(); });
 beforeEach(async () => {
