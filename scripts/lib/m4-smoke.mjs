@@ -62,7 +62,7 @@ async function prepareCases(options) {
 async function observedEnvironment(http, info) {
   const {response,json}=await http.request('/health'),health=json();
   assert.equal(health.environment,info.environment,'Server environment differs from the intended smoke target.');
-  assert.equal(health.milestone,'M4','Target does not advertise the M4 contract.');
+  assert.ok(['M4','M5'].includes(health.milestone),'Target does not advertise the M4 or M5 contract.');
   if(response.url)assert.equal(new URL(response.url).origin,info.origin,'Health response came from a different origin.');
   return {environment:health.environment,milestone:health.milestone,base_url:info.origin};
 }

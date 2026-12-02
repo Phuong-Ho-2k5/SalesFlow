@@ -24,7 +24,7 @@ test('API, real Queue delivery and separate Consumer complete UCI and rejected u
     assert.equal(row.status, item.status); assert.equal(row.attempt_count, 1);
   }
   const health = await (await fetch(`${h.baseUrl}/api/health`)).json();
-  assert.equal(health.milestone, 'M4'); assert.equal(health.pipeline_ready, true);
+  assert.equal(health.milestone, 'M5'); assert.equal(health.pipeline_ready, true);
 });
 test('all 50 committed UCI files pass through Queue and Consumer and exactly match their independent oracle', { timeout: 120000 }, async () => {
   const manifestBytes = await readFile('data/manifests/uci-v1.json'), manifest = JSON.parse(manifestBytes);

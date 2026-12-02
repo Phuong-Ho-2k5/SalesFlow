@@ -1,0 +1,207 @@
+{
+  "info": {
+    "name": "SalesFlow M5 local reliability HTTP",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "M5 health",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/health",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('M5 environment',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().milestone).to.equal('M5');pm.expect(pm.response.json().environment).to.equal(pm.environment.get('expected_environment'))})"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Revised job",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/jobs/{{revision_id}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{api_token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Revision DONE at generation one',()=>{pm.response.to.have.status(200);const j=pm.response.json();pm.expect(j.generation).to.equal(1);pm.expect(j.status).to.equal('DONE');pm.expect(j.result.total_revenue_pence).to.equal(875);pm.expect(j.dead_letters).to.be.an('array')})"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Revised report",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/jobs/{{revision_id}}/report?format=json",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{api_token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Exact revised totals',()=>{pm.response.to.have.status(200);const r=pm.response.json();pm.expect(r.row_count).to.equal(3);pm.expect(r.total_quantity).to.equal(6);pm.expect(r.total_revenue_pence).to.equal(875);pm.expect(r.currency).to.equal('GBP')})"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Stale source upload",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/jobs/{{revision_id}}/source",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{api_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "text/csv"
+          },
+          {
+            "key": "X-Job-Generation",
+            "value": "0"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "old-source"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Old generation rejected',()=>{pm.response.to.have.status(409);pm.expect(pm.response.json().error.code).to.equal('STALE_GENERATION')})"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API token cannot revise",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/jobs/{{revision_id}}/revision",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{api_token}}"
+          },
+          {
+            "key": "X-Job-Generation",
+            "value": "1"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Admin operation protected',()=>pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "DONE cannot replay",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/jobs/{{revision_id}}/replay",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "X-Job-Generation",
+            "value": "1"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('DONE immutable',()=>{pm.response.to.have.status(409);pm.expect(pm.response.json().error.code).to.equal('INVALID_JOB_STATE')})"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bounded reconcile",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/admin/reconcile",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('At most ten candidates',()=>{pm.response.to.have.status(200);const s=pm.response.json();pm.expect(s.scanned).to.be.within(0,10);pm.expect(s.errors).to.be.an('array')})"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Original UCI snapshot",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/jobs/{{done_id}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{api_token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('UCI result preserved',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().status).to.equal('DONE')})"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
