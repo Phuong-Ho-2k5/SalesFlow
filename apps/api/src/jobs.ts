@@ -12,6 +12,8 @@ export interface JobRow extends Omit<CreateJobInput, "sha256"> {
   attempt_count: number; result_json: string | null; last_error_code: string | null;
   last_error_message: string | null; publish_pending: number;
   report_json_key: string | null; report_csv_key: string | null; errors_csv_key: string | null;
+  lease_token: string | null; lease_until_ms: number | null;
+  auto_recovery_count: number; reconcile_after_ms: number;
 }
 const SELECT_JOB = `SELECT j.*, COALESCE((SELECT o.state='PENDING' FROM outbox o WHERE o.job_id=j.id AND o.generation=j.generation),0) AS publish_pending FROM jobs j`;
 const iso = (ms: number | null) => ms === null ? null : new Date(ms).toISOString();
@@ -42,7 +44,10 @@ export async function detail(db: D1Database, row: JobRow) {
   const attempts = await db.prepare(`SELECT generation,attempt_no,outcome,started_at_ms,finished_at_ms,error_code FROM job_attempts WHERE job_id=? ORDER BY generation,attempt_no`).bind(row.id).all<{
     generation: number; attempt_no: number; outcome: string; started_at_ms: number; finished_at_ms: number | null; error_code: string | null;
   }>();
-  return { ...projectJob(row), attempts: attempts.results.map(a => ({ generation: a.generation, attempt_no: a.attempt_no, outcome: a.outcome, started_at: iso(a.started_at_ms), finished_at: iso(a.finished_at_ms), error_code: a.error_code })) };
+  const deadLetters = await db.prepare("SELECT generation,received_at_ms,replayed_at_ms FROM dead_letters WHERE job_id=? ORDER BY generation").bind(row.id)
+    .all<{ generation: number; received_at_ms: number; replayed_at_ms: number | null }>();
+  return { ...projectJob(row), attempts: attempts.results.map(a => ({ generation: a.generation, attempt_no: a.attempt_no, outcome: a.outcome, started_at: iso(a.started_at_ms), finished_at: iso(a.finished_at_ms), error_code: a.error_code })),
+    dead_letters: deadLetters.results.map(d => ({ generation: d.generation, received_at: iso(d.received_at_ms), replayed_at: iso(d.replayed_at_ms) })) };
 }
 
 export async function createJob(request: Request, env: Env, requestId: string): Promise<Response> {
@@ -91,8 +96,7 @@ export async function listJobs(url: URL, env: Env, requestId: string): Promise<R
 }
 
 /** Both statements execute in one D1 transaction; no accepted job without its outbox. */
-export async function acceptSource(db: D1Database, row: JobRow): Promise<boolean> {
-  const now = Date.now();
+export async function acceptSource(db: D1Database, row: JobRow, now = Date.now()): Promise<boolean> {
   const results = await db.batch([
     db.prepare(`UPDATE jobs SET status='QUEUED',source_uploaded_at_ms=?,accepted_at_ms=?,updated_at_ms=?,last_error_code=NULL,last_error_message=NULL
       WHERE id=? AND generation=? AND status='UPLOADING'`).bind(now, now, now, row.id, row.generation),

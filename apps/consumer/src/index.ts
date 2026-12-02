@@ -4,7 +4,7 @@ import { processDeadLetter } from "./dlq.ts";
 import type { ConsumerEnv } from "./types.ts";
 export default {
   async fetch(_request: Request, env: ConsumerEnv): Promise<Response> {
-    return Response.json({ service: "salesflow-consumer", version: APP_VERSION, environment: env.ENV_NAME, milestone: "M4", pipeline_ready: true }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ service: "salesflow-consumer", version: APP_VERSION, environment: env.ENV_NAME, milestone: "M5", pipeline_ready: true }, { headers: { "Cache-Control": "no-store" } });
   },
   async queue(batch: MessageBatch<unknown>, env: ConsumerEnv): Promise<void> {
     for (const message of batch.messages) {

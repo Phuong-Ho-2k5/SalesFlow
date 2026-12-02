@@ -38,11 +38,11 @@ export async function resetHarness({ db, bucket }) {
   if (objects.objects.length) await bucket.delete(objects.objects.map(o => o.key));
 }
 
-export async function createPipelineHarness() {
+export async function createPipelineHarness({environment='local'} = {}) {
   const shared = { modules: true, compatibilityDate: '2026-11-28', d1Databases: { DB: 'm4-pipeline-db' }, r2Buckets: { FILES: 'm4-pipeline-files' } };
   const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
-    { ...shared, name: 'api', script: await bundleSource("import api from './apps/api/src/index.ts';export default api;"), bindings: { ENV_NAME: 'local', API_TOKEN: 'test-api', ADMIN_TOKEN: 'test-admin', PIPELINE_READY: 'true' }, queueProducers: { IMPORT_QUEUE: 'm4-import' } },
-    { ...shared, name: 'consumer', script: await bundleSource("import consumer from './apps/consumer/src/index.ts';export default consumer;"), bindings: { ENV_NAME: 'local', IMPORT_QUEUE_NAME: 'm4-import' }, queueConsumers: { 'm4-import': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 3, retryDelay: 1, deadLetterQueue: 'm4-dlq' } } },
+    { ...shared, name: 'api', script: await bundleSource("import api from './apps/api/src/index.ts';export default api;"), bindings: { ENV_NAME: environment, API_TOKEN: 'test-api', ADMIN_TOKEN: 'test-admin', PIPELINE_READY: 'true' }, queueProducers: { IMPORT_QUEUE: 'm4-import' } },
+    { ...shared, name: 'consumer', script: await bundleSource("import consumer from './apps/consumer/src/index.ts';export default consumer;"), bindings: { ENV_NAME: environment, IMPORT_QUEUE_NAME: 'm4-import', DLQ_QUEUE_NAME:'m4-dlq' }, queueConsumers: { 'm4-import': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 3, retryDelay: 1, deadLetterQueue: 'm4-dlq' },'m4-dlq':{maxBatchSize:1,maxBatchTimeout:0,maxRetries:100,retryDelay:60} } },
   ] }));
   const db = await mf.getD1Database('DB', 'api'), bucket = await mf.getR2Bucket('FILES', 'api');
   await migrate(db);
