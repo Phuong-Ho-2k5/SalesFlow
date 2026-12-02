@@ -50,11 +50,11 @@ export async function reconcile(env: Env, options: { nowMs: number }): Promise<{
     ORDER BY j.reconcile_after_ms,j.id LIMIT 10`).bind(now, now - 120000, now, now, now, now - 900000).all<JobRow>();
   for (const candidate of candidates.results) {
     // A scan claim prevents overlapping invocations repeatedly inspecting the same rows.
-    const claim = await env.DB.prepare(`UPDATE jobs SET reconcile_after_ms=? WHERE id=? AND generation=? AND status=? AND reconcile_after_ms=? AND reconcile_after_ms<=?`)
-      .bind(now + 300000, candidate.id, candidate.generation, candidate.status, candidate.reconcile_after_ms, now).run();
-    if (claim.meta.changes !== 1) continue;
     summary.scanned++;
     try {
+      const claim = await env.DB.prepare(`UPDATE jobs SET reconcile_after_ms=? WHERE id=? AND generation=? AND status=? AND reconcile_after_ms=? AND reconcile_after_ms<=?`)
+        .bind(now + 300000, candidate.id, candidate.generation, candidate.status, candidate.reconcile_after_ms, now).run();
+      if (claim.meta.changes !== 1) continue;
       let job = await getJob(env.DB, candidate.id);
       if (job.generation !== candidate.generation) continue;
       if (job.status === "UPLOADING") {

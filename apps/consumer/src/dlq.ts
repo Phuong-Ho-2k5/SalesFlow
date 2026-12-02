@@ -19,11 +19,11 @@ export async function finalizeDeadLetter(db: D1Database, id: string, generation:
 export async function processDeadLetter(env: ConsumerEnv, body: unknown, queueMessageId: string, nowMs: number): Promise<"ack" | "retry"> {
   try {
     const message = parseImportMessage(body);
-    const job = message ? await env.DB.prepare("SELECT id FROM jobs WHERE id=?").bind(message.job_id).first() : null;
-    if (!message || !job) {
+    const job = message ? await env.DB.prepare("SELECT id,generation FROM jobs WHERE id=?").bind(message.job_id).first<{ id: string; generation: number }>() : null;
+    if (!message || !job || message.generation > job.generation) {
       await env.DB.prepare(`INSERT INTO queue_anomalies(queue_name,queue_message_id,received_at_ms,reason) VALUES(?,?,?,?)
         ON CONFLICT(queue_name,queue_message_id) DO NOTHING`)
-        .bind(env.DLQ_QUEUE_NAME, queueMessageId, nowMs, message ? "UNKNOWN_JOB" : "INVALID_ENVELOPE").run();
+        .bind(env.DLQ_QUEUE_NAME, queueMessageId, nowMs, message && !job ? "UNKNOWN_JOB" : "INVALID_ENVELOPE").run();
     } else {
       await env.DB.prepare(`INSERT INTO dead_letters(job_id,generation,queue_message_id,received_at_ms,payload_json) VALUES(?,?,?,?,?)
         ON CONFLICT(job_id,generation) DO NOTHING`).bind(message.job_id, message.generation, queueMessageId, nowMs, JSON.stringify(message)).run();

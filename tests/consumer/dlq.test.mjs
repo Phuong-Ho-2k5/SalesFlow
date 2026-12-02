@@ -34,6 +34,7 @@ test('late DLQ deliveries preserve DONE, rejected and newer generations while re
 });
 test('DLQ preserves live ownership and abandons an expired attempt atomically',async()=>{
  const live=await seedJob(h.db);await h.rpc('claim',[msg(live),randomUUID(),Date.now()]);await deliver(live);assert.equal((await row(live.id)).status,'PROCESSING');
+ const owner=await row(live.id);assert.equal(await h.rpc('commit',[owner,{status:'DONE',result:fixtureResult,reportJsonKey:'a',reportCsvKey:'b'},Date.now()]),true);assert.equal((await row(live.id)).status,'DONE');
  const expired=await seedJob(h.db);await h.rpc('claim',[msg(expired),randomUUID(),1000]);await deliver(expired);
  assert.equal((await row(expired.id)).status,'DEAD_LETTER');assert.equal((await row(expired.id)).lease_token,null);
  assert.equal((await h.db.prepare('SELECT outcome FROM job_attempts WHERE job_id=?').bind(expired.id).first()).outcome,'ABANDONED');
@@ -44,4 +45,17 @@ test('malformed and missing-job DLQ messages are audited without retaining paylo
  const a=await h.db.prepare('SELECT * FROM queue_anomalies').all();assert.equal(a.results.length,2);assert.ok(!JSON.stringify(a.results).includes('private'));
  assert.deepEqual(await h.rpc('queue',[null,randomUUID(),true]),{ack:0,retry:1});
  assert.deepEqual(await h.rpc('queue',[null,randomUUID(),false,'unknown']),{ack:0,retry:1});
+});
+test('future-generation DLQ is an anomaly and cannot poison a later legitimate generation',async()=>{
+ const j=await seedJob(h.db);assert.deepEqual(await deliver({...j,generation:1}),{ack:1,retry:0});
+ assert.equal((await h.db.prepare('SELECT count(*) n FROM dead_letters').first()).n,0);
+ assert.equal((await h.db.prepare('SELECT count(*) n FROM queue_anomalies').first()).n,1);
+ await h.db.prepare("UPDATE jobs SET generation=1,status='QUEUED' WHERE id=?").bind(j.id).run();
+ const result=await h.rpc('claim',[msg({...j,generation:1}),randomUUID(),Date.now()]);assert.equal(result.kind,'claimed');
+ await h.rpc('commit',[result.job,{status:'DONE',result:fixtureResult,reportJsonKey:'a',reportCsvKey:'b'},Date.now()]);assert.equal((await row(j.id)).status,'DONE');
+});
+test('a second delivery cannot acquire an audited generation after the live owner releases',async()=>{
+ const j=await seedJob(h.db),c=await h.rpc('claim',[msg(j),randomUUID(),Date.now()]);await deliver(j);
+ await h.db.prepare("UPDATE job_attempts SET outcome='RETRY' WHERE job_id=?").bind(j.id).run();await h.db.prepare("UPDATE jobs SET status='RETRY_PENDING',lease_token=NULL,lease_until_ms=NULL WHERE id=?").bind(j.id).run();
+ const next=await h.rpc('claim',[msg(j),randomUUID(),Date.now()]);assert.equal(next.kind,'skip');assert.equal((await row(j.id)).attempt_count,1);
 });

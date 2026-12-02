@@ -18,6 +18,8 @@ export async function createReliabilityHarness() {
         if(r2Fault==='revision')await db.prepare("UPDATE jobs SET generation=generation+1,source_key='incoming/revised/source.csv',updated_at_ms=999999 WHERE id=?").bind(faultId).run();
         return object;};const v=t[k];return typeof v==='function'?v.bind(t):v}})}};
       const fault=req.headers.get('X-Harness-Db-Fault');
+      const claimFault=req.headers.get('X-Harness-Claim-Fault-Id');
+      if(claimFault)env={...env,DB:new Proxy(env.DB,{get(t,k){if(k==='prepare')return sql=>{const s=t.prepare(sql);if(sql.includes('SET reconcile_after_ms'))return {bind(...v){const bound=s.bind(...v);return {async run(){if(v.includes(claimFault))throw new Error('private scan claim error');return bound.run()}}}};return s};const v=t[k];return typeof v==='function'?v.bind(t):v}})};
       if(fault)env={...env,DB:new Proxy(env.DB,{get(t,k){if(k==='prepare')return sql=>{if(sql.includes(fault))throw new Error('private DB error');return t.prepare(sql)};const v=t[k];return typeof v==='function'?v.bind(t):v}})};
       if(new URL(req.url).pathname!='/rpc')return api.fetch(req,env);
       const {action,args}=await req.json();

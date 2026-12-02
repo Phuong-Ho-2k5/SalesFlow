@@ -38,13 +38,18 @@ export async function resetHarness({ db, bucket }) {
   if (objects.objects.length) await bucket.delete(objects.objects.map(o => o.key));
 }
 
-export async function createPipelineHarness({environment='local'} = {}) {
+export async function createPipelineHarness({environment='local',observeDeliveries=false} = {}) {
   const shared = { modules: true, compatibilityDate: '2026-11-28', d1Databases: { DB: 'm4-pipeline-db' }, r2Buckets: { FILES: 'm4-pipeline-files' } };
+  const consumerSource=observeDeliveries?`import consumer from './apps/consumer/src/index.ts';export default {...consumer,async queue(batch,env){
+    await consumer.queue(batch,env);
+    for(const m of batch.messages)await env.DB.prepare('INSERT INTO test_deliveries(queue_name,queue_message_id,job_id,generation) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(batch.queue,m.id,m.body.job_id,m.body.generation).run();
+  }};`:"import consumer from './apps/consumer/src/index.ts';export default consumer;";
   const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
     { ...shared, name: 'api', script: await bundleSource("import api from './apps/api/src/index.ts';export default api;"), bindings: { ENV_NAME: environment, API_TOKEN: 'test-api', ADMIN_TOKEN: 'test-admin', PIPELINE_READY: 'true' }, queueProducers: { IMPORT_QUEUE: 'm4-import' } },
-    { ...shared, name: 'consumer', script: await bundleSource("import consumer from './apps/consumer/src/index.ts';export default consumer;"), bindings: { ENV_NAME: environment, IMPORT_QUEUE_NAME: 'm4-import', DLQ_QUEUE_NAME:'m4-dlq' }, queueConsumers: { 'm4-import': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 3, retryDelay: 1, deadLetterQueue: 'm4-dlq' },'m4-dlq':{maxBatchSize:1,maxBatchTimeout:0,maxRetries:100,retryDelay:60} } },
+    { ...shared, name: 'consumer', script: await bundleSource(consumerSource), bindings: { ENV_NAME: environment, IMPORT_QUEUE_NAME: 'm4-import', DLQ_QUEUE_NAME:'m4-dlq' }, queueConsumers: { 'm4-import': { maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 3, retryDelay: 1, deadLetterQueue: 'm4-dlq' },'m4-dlq':{maxBatchSize:1,maxBatchTimeout:0,maxRetries:100,retryDelay:60} } },
   ] }));
   const db = await mf.getD1Database('DB', 'api'), bucket = await mf.getR2Bucket('FILES', 'api');
   await migrate(db);
+  if(observeDeliveries)await db.prepare('CREATE TABLE test_deliveries(queue_name TEXT,queue_message_id TEXT,job_id TEXT,generation INTEGER,PRIMARY KEY(queue_name,queue_message_id))').run();
   return { mf, db, bucket, baseUrl: (await mf.ready).origin, dispose: () => mf.dispose() };
 }

@@ -17,8 +17,8 @@ export async function setFault(request: Request, env: Env, jobId: string, reques
   if (!rule || Array.isArray(rule) || typeof rule !== "object" || Object.keys(rule).some(k => !keys.includes(k))
     || !Number.isSafeInteger(rule.generation) || Number(rule.generation) < 0
     || typeof rule.run_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(rule.run_id)
-    || !["before_process", "after_output_before_commit", "after_commit_before_ack"].includes(String(rule.stage))
-    || !["fail_first_n", "always_fail"].includes(String(rule.mode))
+    || typeof rule.stage !== "string" || !["before_process", "after_output_before_commit", "after_commit_before_ack"].includes(rule.stage)
+    || typeof rule.mode !== "string" || !["fail_first_n", "always_fail"].includes(rule.mode)
     || !Number.isInteger(rule.expires_in_seconds) || Number(rule.expires_in_seconds) < 1 || Number(rule.expires_in_seconds) > 600
     || ((rule.mode === "fail_first_n" || rule.fail_until_attempt !== undefined)
       && (!Number.isInteger(rule.fail_until_attempt) || Number(rule.fail_until_attempt) < 1 || Number(rule.fail_until_attempt) > 100))) {

@@ -197,7 +197,7 @@
           "listen": "test",
           "script": {
             "exec": [
-              "pm.test('UCI result preserved',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().status).to.equal('DONE')})"
+              "pm.test('UCI result preserved',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().status).to.equal('DONE');pm.expect(pm.response.json().result).to.deep.equal(JSON.parse(pm.environment.get('expected_result')))})"
             ]
           }
         }

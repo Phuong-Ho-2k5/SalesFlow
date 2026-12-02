@@ -15,7 +15,8 @@ export async function claimJob(db: D1Database, message: ImportMessageV1, queueMe
   const result = await db.batch<ConsumerJob>([
     db.prepare(`UPDATE jobs SET status='PROCESSING',lease_token=?,lease_until_ms=?,attempt_count=attempt_count+1,
       started_at_ms=COALESCE(started_at_ms,?),updated_at_ms=?,last_error_code=NULL,last_error_message=NULL
-      WHERE id=? AND generation=? AND status IN ('QUEUED','RETRY_PENDING') AND source_uploaded_at_ms IS NOT NULL AND accepted_at_ms IS NOT NULL`)
+      WHERE id=? AND generation=? AND status IN ('QUEUED','RETRY_PENDING') AND source_uploaded_at_ms IS NOT NULL AND accepted_at_ms IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM dead_letters d WHERE d.job_id=jobs.id AND d.generation=jobs.generation)`)
       .bind(token, nowMs + 120000, nowMs, nowMs, message.job_id, message.generation),
     db.prepare(`INSERT INTO job_attempts (id,job_id,generation,attempt_no,queue_message_id,lease_token,started_at_ms,outcome)
       SELECT ?,id,generation,attempt_count,?,?,?,'ACTIVE' FROM jobs WHERE id=? AND generation=? AND lease_token=? AND status='PROCESSING'`)

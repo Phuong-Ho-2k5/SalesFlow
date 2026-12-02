@@ -61,3 +61,8 @@ test('two successive abandoned attempts are rescued, a third is left for the ope
  await claim(j,121002);await tick(421002);assert.equal((await row(j.id)).auto_recovery_count,2);
  await claim(j,421003);await tick(721003);assert.equal((await row(j.id)).auto_recovery_count,2);assert.equal((await row(j.id)).status,'PROCESSING');assert.equal((await row(j.id)).last_error_code,'RECOVERY_EXHAUSTED');
 });
+test('a failed scan claim is isolated and remaining candidates still recover',async()=>{
+ const jobs=[await seedJob(h.db,{status:'UPLOADING'}),await seedJob(h.db,{status:'UPLOADING'})].sort((a,b)=>a.id.localeCompare(b.id));for(const j of jobs)await h.bucket.put(j.source_key,fixtureCsv);
+ const response=await h.mf.dispatchFetch('http://localhost/rpc',{method:'POST',headers:{'X-Harness-Claim-Fault-Id':jobs[0].id},body:JSON.stringify({action:'reconcile',args:[121001]})});
+ assert.equal(response.status,200);const result=await response.json();assert.equal(result.scanned,2);assert.equal(result.errors.length,1);assert.equal((await row(jobs[0].id)).status,'UPLOADING');assert.equal((await row(jobs[1].id)).status,'QUEUED');assert.ok(!JSON.stringify(result).includes('private'));
+});
