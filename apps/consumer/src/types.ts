@@ -5,6 +5,7 @@ export interface ConsumerEnv {
   DB: D1Database;
   FILES: R2Bucket;
   IMPORT_QUEUE_NAME: string;
+  DLQ_QUEUE_NAME: string;
 }
 export interface ConsumerJob extends Omit<CreateJobInput, "sha256"> {
   id: string;

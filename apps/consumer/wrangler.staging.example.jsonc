@@ -6,7 +6,8 @@
   "workers_dev": false,
   "vars": {
     "ENV_NAME": "staging",
-    "IMPORT_QUEUE_NAME": "salesflow-import-staging"
+    "IMPORT_QUEUE_NAME": "salesflow-import-staging",
+    "DLQ_QUEUE_NAME": "salesflow-dlq-staging"
   },
   "d1_databases": [
     {
@@ -33,6 +34,14 @@
         "max_retries": 3,
         "retry_delay": 5,
         "dead_letter_queue": "salesflow-dlq-staging"
+      },
+      {
+        "queue": "salesflow-dlq-staging",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_concurrency": 1,
+        "max_retries": 100,
+        "retry_delay": 60
       }
     ]
   }

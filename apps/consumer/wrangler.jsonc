@@ -5,7 +5,8 @@
   "workers_dev": false,
   "vars": {
     "ENV_NAME": "local",
-    "IMPORT_QUEUE_NAME": "salesflow-import-local"
+    "IMPORT_QUEUE_NAME": "salesflow-import-local",
+    "DLQ_QUEUE_NAME": "salesflow-dlq-local"
   },
   "d1_databases": [
     {
@@ -32,6 +33,14 @@
         "max_retries": 3,
         "retry_delay": 5,
         "dead_letter_queue": "salesflow-dlq-local"
+      },
+      {
+        "queue": "salesflow-dlq-local",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_concurrency": 1,
+        "max_retries": 100,
+        "retry_delay": 60
       }
     ]
   }
